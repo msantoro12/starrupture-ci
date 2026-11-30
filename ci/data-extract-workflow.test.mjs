@@ -386,7 +386,7 @@ test('the status step: login-failed, usmap-failed, extract-failed, ok, and empty
   assert.match(finalStatus({ boot: { process_found: true }, usmapOk: 'true', upload: 'success', stage: 'extract-failed', extractReasonFile: 'extractor text' }).out, /extractor text/);
   const upl = finalStatus({ boot: { process_found: true }, usmapOk: 'true', upload: 'failure', stage: 'ok', extractReasonFile: 'extractor text', reasonFile: 'launch text' });
   assert.ok(!/extractor text|launch text/.test(upl.out), 'an upload failure shows neither');
-  assert.match(upl.out, /the SDK copy, the leak gate or an upload failed/);
+  assert.match(upl.out, /the SDK copy, its runtime overrides, the leak gate or an upload failed/);
 });
 
 // ---- S4: one cleanup and one leak gate, shared with the rig -------------------------------------

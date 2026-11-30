@@ -363,7 +363,8 @@ jobs:
       DUMPER7_COMMIT: ${{ needs.build.outputs.dumper7_commit }}
       # PIN (see TRUST). The commit of AlienXAXS/StarRupture-Game-SDK whose
       # tools/apply-runtime-overrides.mjs runs on the dump in this job. Moving it is a deliberate
-      # change, made only after reading the script at the new commit.
+      # change, made only after reading the script at the new commit (and checking that the fetch
+      # step's sparse-checkout still lists every file it needs).
       GAME_SDK_OVERRIDES_REF: 54444c83afa7bcb2e747c9c0709155515d1bb35a
     steps:
       # Without the login there is nothing to do: fail with that reason, never skip green.
@@ -629,7 +630,8 @@ jobs:
           #   login-failed    the launch could not sign in (rig-login-failed.txt; reason: rig-reason.txt)
           #   cleanup-failed  the login could not be removed after the launch (rig-cleanup-reason.txt)
           #   usmap-failed    the game ran but no usmap came out (rig-reason.txt, if the launch gave one)
-          #   extract-failed  the extractor (rig-extract-reason.txt), the SDK copy, the leak gate or an upload failed
+          #   extract-failed  the extractor (rig-extract-reason.txt), the SDK copy or its runtime overrides,
+          #                   the leak gate or an upload failed
           # Empty until the game started (boot.json saw the process, or a usmap came out); a status
           # that says ok needs the upload.
           $loginFailed = Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'rig-login-failed.txt')
@@ -666,7 +668,7 @@ jobs:
               'login-failed' { 'Steam did not accept the saved CI login.' }
               'cleanup-failed' { 'The Steam login could not be removed from the runner, so the extractor did not run.' }
               'usmap-failed' { 'The game ran but no usable .usmap came out.' }
-              'extract-failed' { 'The extractor, the SDK copy, the leak gate or an upload failed; see the failed step.' }
+              'extract-failed' { 'The extractor, the SDK copy, its runtime overrides, the leak gate or an upload failed; see the failed step.' }
               default { 'The job stopped before the game started; see the failed step.' }
             }
           }
