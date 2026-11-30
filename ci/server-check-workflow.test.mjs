@@ -389,6 +389,13 @@ test('ci/server-keys.txt: one key per line, a class or Class::Member, no duplica
   assert.ok(lines.some((k) => !k.includes('::')) && lines.some((k) => k.includes('::')), 'class sizes and members both');
 });
 
+test('ci/server-extra-keys.txt: the two gatherable keys, none of them in the gating list', () => {
+  const lines = read('ci', 'server-extra-keys.txt').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
+  assert.deepEqual(lines, ['FCrMinedResource', 'FCrMinedResource::Count']);
+  const layout = new Set(read('ci', 'server-keys.txt').split('\n').map((l) => l.trim()));
+  assert.ok(!lines.some((k) => layout.has(k)), 'an extra key does not gate');
+});
+
 test('ci/server-function-keys.txt: function lines only, no duplicate, the three globals, and map-mode complete reads it', () => {
   const lines = read('ci', 'server-function-keys.txt').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
   assert.ok(lines.length >= 29, `${lines.length} keys`);

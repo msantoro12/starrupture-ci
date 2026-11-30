@@ -5,7 +5,7 @@ name: SR server check
 # the shipping exe and the PDB next to it, and measures them without running anything:
 #   - the exe's identity: ProductVersion CL, PE TimeDateStamp, SizeOfImage and SHA-256
 #   - sr-aobscan --layout reads every key of ci/server-keys.txt (class sizes and member offsets the
-#     server plugins read) from that PDB
+#     server plugins read) and of ci/server-extra-keys.txt (not gating) from that PDB
 #   - sr-aobscan-server --json scans the exe for the loader's function and global addresses (GObjects,
 #     GNames, FName::AppendString, GWorld, ProcessEvent, SignalEntity)
 # The result is the artifact server-check-<build id>: server-result.json, server-layout.json, layout-keys.txt
