@@ -158,7 +158,7 @@ test('scan: the server exe is scanned by the Server Release scanner through env 
 
 test('layout: the committed key list is the one scanned and the one uploaded, and a failing key is a warning', () => {
   const check = job(wf, 'server-layout');
-  assert.ok(check.includes('Copy-Item ci\\server-keys.txt out\\layout-keys.txt'));
+  assert.ok(check.includes('Get-Content ci\\server-keys.txt, ci\\server-extra-keys.txt | Set-Content out\\layout-keys.txt -Encoding utf8'));
   assert.ok(check.includes('& scanner\\sr-aobscan-client.exe $env:EXE_PATH --layout out\\layout-keys.txt --json > out\\server-layout.json'));
   assert.ok(check.includes('          exit 0\n'), 'the scanner exit code is judged by the result step, not by the runner');
   assert.ok(check.includes('elseif ([int]$env:LAYOUT_EXIT -notin 0, 1)'), 'exit 0 and 1 pass, anything else, a crash included, fails');

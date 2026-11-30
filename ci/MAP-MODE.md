@@ -1338,7 +1338,9 @@ rows and four function rows, with three keys not placed and one row not for the 
    the build line, the field and size rows and those rows from those files, then
    `published-base.mjs take --asset version-map-server.v1.txt` checks the signature of the published server file and
    adds every line it has (the first server file has none to take). `map-mode.mjs complete --keys ci/server-keys.txt`
-   stops the job when a layout key has no row. `ci/server-function-keys.txt` is checked the same way but does not gate:
+   stops the job when a layout key has no row. The layout is also asked for the keys of `ci/server-extra-keys.txt`:
+   one that resolves gets its row, one that does not gets a `no row` line in the job log and the layout warning,
+   and `complete` does not ask for it. `ci/server-function-keys.txt` is checked the same way but does not gate:
    a key the scanner does not know has no row. The job also fails with `server build <CL> is missing loader rows: <keys>;
    the server would start with its plugins off` unless the file carries the 7 rows in `ci/server-required-rows.txt`
    (the loader's field rows and the Game-SDK global rows). CL 127004, the loader's own baseline, is skipped. A new

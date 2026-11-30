@@ -1,0 +1,7 @@
+# Extra server layout keys: keys the loader reads that no scan of a server PDB has been seen to resolve yet.
+# sr-server-check.yml asks the layout for them with ci/server-keys.txt (ci/MAP-MODE.md, "Dedicated server"):
+# a key that resolves gets a row, one that does not gets a "no row" line and a warning, and does not gate.
+# One key per line. A key moves to ci/server-keys.txt, which gates, once a published server file has its row.
+FCrMinedResource
+# Not a reflected property: it resolves only if the PDB's member has this name.
+FCrMinedResource::Count

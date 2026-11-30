@@ -333,7 +333,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           # The key file the scan reads is the one uploaded: blank lines and # lines are the scanner's to skip.
-          Copy-Item ci\server-keys.txt out\layout-keys.txt
+          Get-Content ci\server-keys.txt, ci\server-extra-keys.txt | Set-Content out\layout-keys.txt -Encoding utf8
           $keyCount = @(Get-Content out\layout-keys.txt | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') }).Count
           "key_count=$keyCount" >> $env:GITHUB_OUTPUT
           $sw = [Diagnostics.Stopwatch]::StartNew()
