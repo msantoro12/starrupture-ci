@@ -80,6 +80,16 @@ test('same exe: built-in rows repeated exactly and new names pass', () => {
   assert.deepEqual(judge(OWN, { functions: rows.functions, fields: [...rows.fields, NEW_FIELD] }), []);
 });
 
+test('same exe: the gatherable rows of the extra layout keys pass', () => {
+  const rows = [
+    { key: 'FCrMinedResource', cl: OWN.cl, offset: 0, size: 16, mask: 0, member: null },
+    { key: 'FCrMinedResource::Count', cl: OWN.cl, offset: 0, size: 4, mask: 0, member: null },
+  ];
+  const built = builtIn(OWN);
+  assert.ok(!built.fields.some((f) => f.key.startsWith('FCrMinedResource')), 'no built-in row has either name');
+  assert.deepEqual(judge(OWN, { functions: built.functions, fields: [...built.fields, ...rows] }), []);
+});
+
 test('same exe: a built-in name with another value, fingerprint or kind is refused by name', () => {
   const rows = builtIn(OWN);
   const field = rows.fields.at(-1);

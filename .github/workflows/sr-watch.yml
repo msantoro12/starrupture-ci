@@ -426,7 +426,7 @@ jobs:
 
   # ---- Offline check of the dedicated server build ----
   # sr-server-check.yml downloads the server anonymously (public branch only), reads its identity and the
-  # field layout of ci/server-keys.txt from its PDB, keeps the result in the server-check-<build id>
+  # field layout of ci/server-keys.txt and ci/server-extra-keys.txt from its PDB, keeps the result in the server-check-<build id>
   # artifact, makes the server's part of the version object map from it and signs it. No Steam login. The two
   # secrets passed, by name: VMAP_SIGN_KEY_TEST (the map job's TEST-key dry run) and VMAP_SIGN_KEY (the signing job's
   # environment vmap-sign holds it); contents: write is the ceiling for that job's upload and issues: write for its

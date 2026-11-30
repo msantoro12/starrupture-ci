@@ -1175,6 +1175,21 @@ test('serverCompleteness: a key with no row on the CL is a gap; function keys ne
   assert.equal(serverCompleteness(map, 130000, ok).missing.length, 4, 'another CL has no rows');
 });
 
+test('server: an extra layout key gets a row when it resolves; when it does not, it is only reported', () => {
+  const size = { key: 'FCrMinedResource', result: 'OK', size: 16 };
+  const run = (count) => {
+    const input = serverInput();
+    return serverMode(null, { ...input, layout: [...input.layout, size, count] }, { clientFeed: clientFeed() });
+  };
+  const ok = run({ key: 'FCrMinedResource::Count', result: 'OK', offset: 0, size: 4, boolMask: 0 });
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.added.fields, 5);
+  const out = run({ key: 'FCrMinedResource::Count', result: 'NOMEMBER' });
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.unplaced.map((u) => u.key).sort(), [...GONE, 'FCrMinedResource::Count'].sort());
+  assert.ok(!out.map.fields.some((f) => f.key === 'FCrMinedResource::Count'));
+});
+
 test('server and complete from the command line, then export-feed --server', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mapmode-server-'));
   const h = join(dir, 'server.h');

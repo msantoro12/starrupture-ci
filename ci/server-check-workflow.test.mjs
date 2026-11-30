@@ -158,7 +158,7 @@ test('scan: the server exe is scanned by the Server Release scanner through env 
 
 test('layout: the committed key list is the one scanned and the one uploaded, and a failing key is a warning', () => {
   const check = job(wf, 'server-layout');
-  assert.ok(check.includes('Copy-Item ci\\server-keys.txt out\\layout-keys.txt'));
+  assert.ok(check.includes('Get-Content ci\\server-keys.txt, ci\\server-extra-keys.txt | Set-Content out\\layout-keys.txt -Encoding utf8'));
   assert.ok(check.includes('& scanner\\sr-aobscan-client.exe $env:EXE_PATH --layout out\\layout-keys.txt --json > out\\server-layout.json'));
   assert.ok(check.includes('          exit 0\n'), 'the scanner exit code is judged by the result step, not by the runner');
   assert.ok(check.includes('elseif ([int]$env:LAYOUT_EXIT -notin 0, 1)'), 'exit 0 and 1 pass, anything else, a crash included, fails');
@@ -387,6 +387,13 @@ test('ci/server-keys.txt: one key per line, a class or Class::Member, no duplica
   assert.equal(new Set(lines).size, lines.length, 'no key twice');
   for (const k of lines) assert.match(k, /^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)?$/, k);
   assert.ok(lines.some((k) => !k.includes('::')) && lines.some((k) => k.includes('::')), 'class sizes and members both');
+});
+
+test('ci/server-extra-keys.txt: the two gatherable keys, none of them in the gating list', () => {
+  const lines = read('ci', 'server-extra-keys.txt').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
+  assert.deepEqual(lines, ['FCrMinedResource', 'FCrMinedResource::Count']);
+  const layout = new Set(read('ci', 'server-keys.txt').split('\n').map((l) => l.trim()));
+  assert.ok(!lines.some((k) => layout.has(k)), 'an extra key does not gate');
 });
 
 test('ci/server-function-keys.txt: function lines only, no duplicate, the three globals, and map-mode complete reads it', () => {
