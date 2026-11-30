@@ -86,6 +86,7 @@ test('same exe: the gatherable rows of the extra layout keys pass', () => {
     { key: 'FCrMinedResource::Count', cl: OWN.cl, offset: 0, size: 4, mask: 0, member: null },
   ];
   const built = builtIn(OWN);
+  assert.ok(!built.fields.some((f) => f.key.startsWith('FCrMinedResource')), 'no built-in row has either name');
   assert.deepEqual(judge(OWN, { functions: built.functions, fields: [...built.fields, ...rows] }), []);
 });
 

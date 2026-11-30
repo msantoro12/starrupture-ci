@@ -1175,7 +1175,7 @@ test('serverCompleteness: a key with no row on the CL is a gap; function keys ne
   assert.equal(serverCompleteness(map, 130000, ok).missing.length, 4, 'another CL has no rows');
 });
 
-test('server: an extra layout key gets a row when it resolves; when it does not, it is only reported and complete does not ask for it', () => {
+test('server: an extra layout key gets a row when it resolves; when it does not, it is only reported', () => {
   const size = { key: 'FCrMinedResource', result: 'OK', size: 16 };
   const run = (count) => {
     const input = serverInput();
@@ -1188,9 +1188,6 @@ test('server: an extra layout key gets a row when it resolves; when it does not,
   assert.deepEqual(out.problems, []);
   assert.deepEqual(out.unplaced.map((u) => u.key).sort(), [...GONE, 'FCrMinedResource::Count'].sort());
   assert.ok(!out.map.fields.some((f) => f.key === 'FCrMinedResource::Count'));
-  // complete is given ci/server-keys.txt only, which names neither key.
-  const gating = readFileSync(join(here, 'server-keys.txt'), 'utf8').split(/\r?\n/).map((l) => (/^\s*(#|$)/.test(l) ? l : 'field ' + l.trim())).join('\n');
-  assert.ok(!serverCompleteness(out.map, 127004, parseKeys(gating)).missing.some((k) => k.startsWith('FCrMinedResource')));
 });
 
 test('server and complete from the command line, then export-feed --server', () => {
