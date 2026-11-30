@@ -89,6 +89,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 # branch protection: today main is unprotected (no ruleset, no required review), so the check
 # keeps out forks and unmerged branches, not a bad push to main. A build-only run (a pull
 # request, a dispatch) skips the check: it holds no secret, so compiling any sha there is safe.
+# One other outside program runs in this job: the Game SDK's tools/apply-runtime-overrides.mjs,
+# taken only from the full commit sha in GAME_SDK_OVERRIDES_REF (that repo is not ours, so the
+# pin, set after reading the script, is what makes it trusted). It runs after the login is
+# removed and its step is given no secret.
 #
 # WHY NOT A SEPARATE, SECRET-FREE EXTRACTOR JOB. Considered and not adopted: it would have to
 # carry the game's pakchunk0-Windows.ucas (45.5 GB), .utoc (15 MB) and .pak (277 MB) and
@@ -357,6 +361,10 @@ jobs:
       EXTRACTOR_REF: ${{ needs.build.outputs.extractor_ref }}
       TOOLS_ARTIFACT: ${{ needs.build.outputs.tools_artifact }}
       DUMPER7_COMMIT: ${{ needs.build.outputs.dumper7_commit }}
+      # PIN (see TRUST). The commit of AlienXAXS/StarRupture-Game-SDK whose
+      # tools/apply-runtime-overrides.mjs runs on the dump in this job. Moving it is a deliberate
+      # change, made only after reading the script at the new commit.
+      GAME_SDK_OVERRIDES_REF: 54444c83afa7bcb2e747c9c0709155515d1bb35a
     steps:
       # Without the login there is nothing to do: fail with that reason, never skip green.
       - name: Check the Steam login secrets are set
@@ -479,6 +487,45 @@ jobs:
             Write-Host "::error title=sdk::the CppSDK was not kept ($($files.Count) files under out/sdk, build_cl.txt '$cl'); see the payload lines of the launch step"
           }
 
+      # The script that adds the runtime overrides to the dump, and the Server files it also needs,
+      # both from the one pinned commit (GAME_SDK_OVERRIDES_REF). A failed fetch fails the run.
+      - name: Fetch the runtime overrides script
+        id: overridesrc
+        if: always() && steps.sdk.outputs.ok == 'true' && steps.cleanup.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AlienXAXS/StarRupture-Game-SDK
+          ref: ${{ env.GAME_SDK_OVERRIDES_REF }}
+          path: game-sdk-overrides
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/apply-runtime-overrides.mjs
+            /Server/SDK/Basic.hpp
+            /Server/SDK/CoreUObject_classes.hpp
+            /Server/SDK/Engine_functions.cpp
+
+      # The script takes a root holding Client and Server and edits only the files under it, so the
+      # dump is moved in as Client and moved back whatever happens. No secret in this step's
+      # environment, and the login is already off the runner. A failure fails the run, and the SDK
+      # is then not uploaded.
+      - name: Apply the runtime overrides
+        id: overrides
+        if: always() && steps.overridesrc.outcome == 'success'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/overrides | Out-Null
+          Copy-Item -LiteralPath game-sdk-overrides/Server -Destination out/overrides/Server -Recurse
+          Move-Item -LiteralPath out/sdk -Destination out/overrides/Client
+          try {
+            node game-sdk-overrides/tools/apply-runtime-overrides.mjs out/overrides
+            $code = $LASTEXITCODE
+          } finally {
+            Move-Item -LiteralPath out/overrides/Client -Destination out/sdk
+          }
+          if ($code -ne 0) { Write-Host "::error title=sdk::the runtime overrides could not be applied to the CppSDK (exit $code); see the lines above" }
+          exit $code
+
       # After the cleanup: no Steam client and no login file on the runner, and no secret in this
       # step's environment. The secrets are still in the runner's memory (see TRUST): the
       # extractor is main-reachable code, checked by the build job.
@@ -544,7 +591,7 @@ jobs:
       # above has read these files too.
       - name: Upload the SDK
         id: sdkupload
-        if: always() && steps.leak.outcome == 'success' && steps.sdk.outputs.ok == 'true'
+        if: always() && steps.leak.outcome == 'success' && steps.sdk.outputs.ok == 'true' && steps.overrides.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sr-sdk-${{ env.BRANCH }}-${{ env.BUILDID }}

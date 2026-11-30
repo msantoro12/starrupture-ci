@@ -239,6 +239,68 @@ test('login failures leave a marker in the launch script and surface as login-fa
   assert.match(extract, /ok, login-failed, usmap-failed, cleanup-failed or extract-failed/);
 });
 
+// ---- the runtime overrides: a pinned outside script on the fresh dump --------------------------
+
+test('the overrides script comes from one pinned full commit sha, with only the files it needs', () => {
+  assert.equal(extract.match(/^\s+GAME_SDK_OVERRIDES_REF: .*$/gm).length, 1, 'the pin is set in one place');
+  assert.match(extractJob, /\n {6}GAME_SDK_OVERRIDES_REF: [0-9a-f]{40}\n/);
+  const get = stepOf(extractJob, 'Fetch the runtime overrides script');
+  assert.match(get, /repository: AlienXAXS\/StarRupture-Game-SDK\n\s+ref: \$\{\{ env\.GAME_SDK_OVERRIDES_REF \}\}\n/);
+  assert.match(get, /persist-credentials: false/);
+  assert.match(get, /sparse-checkout: \|\n\s+\/tools\/apply-runtime-overrides\.mjs\n\s+\/Server\/SDK\/Basic\.hpp\n\s+\/Server\/SDK\/CoreUObject_classes\.hpp\n\s+\/Server\/SDK\/Engine_functions\.cpp$/m);
+});
+
+test('the overrides run after the login is removed, with no secret, before the gate and the upload', () => {
+  const names = [...extractJob.matchAll(/\n {6}- name: (.*)\n/g)].map((m) => m[1]);
+  const order = ['Remove Steam and the login from the runner', 'Find the SDK', 'Fetch the runtime overrides script', 'Apply the runtime overrides', 'Leak gate', 'Upload the SDK'].map((n) => { assert.ok(names.includes(n), n); return names.indexOf(n); });
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  const get = stepOf(extractJob, 'Fetch the runtime overrides script');
+  const run = stepOf(extractJob, 'Apply the runtime overrides');
+  assert.match(get, /if: always\(\) && steps\.sdk\.outputs\.ok == 'true' && steps\.cleanup\.outcome == 'success'\n/);
+  assert.match(run, /if: always\(\) && steps\.overridesrc\.outcome == 'success'\n/);
+  for (const s of [get, run]) assert.ok(!/secrets\.|\n\s+env:|continue-on-error|token:/.test(s));
+  assert.match(stepOf(extractJob, 'Upload the SDK'), /steps\.overrides\.outcome == 'success'/, 'an SDK that was not processed is not uploaded');
+});
+
+// Runs the "Apply the runtime overrides" step with a stand-in script (null: no script at all).
+function applyOverrides(script) {
+  const work = mkdtempSync(join(tmpdir(), 'sr-over-'));
+  try {
+    mkdirSync(join(work, 'out', 'sdk'), { recursive: true });
+    writeFileSync(join(work, 'out', 'sdk', 'SDK.hpp'), 'dumped');
+    mkdirSync(join(work, 'game-sdk-overrides', 'Server'), { recursive: true });
+    writeFileSync(join(work, 'game-sdk-overrides', 'Server', 'server.txt'), 'server');
+    if (script !== null) {
+      mkdirSync(join(work, 'game-sdk-overrides', 'tools'));
+      writeFileSync(join(work, 'game-sdk-overrides', 'tools', 'apply-runtime-overrides.mjs'), script);
+    }
+    writeFileSync(join(work, 'step.ps1'), `$ErrorActionPreference = 'Stop'\n${runBlock(stepOf(extractJob, 'Apply the runtime overrides'))}`);
+    for (const exe of ['pwsh', 'powershell']) {
+      const r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(work, 'step.ps1')], { encoding: 'utf8', cwd: work, windowsHide: true });
+      if (r.error) continue;
+      const sdk = join(work, 'out', 'sdk', 'SDK.hpp');
+      return { code: r.status, out: r.stdout + r.stderr, sdk: existsSync(sdk) ? readFileSync(sdk, 'utf8') : null };
+    }
+    return null;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+test('the overrides step edits the dump in place, and a failed or missing script fails it with the dump back', (t) => {
+  const edits = "import { readFileSync, writeFileSync } from 'node:fs';\nconst r = process.argv[2];\nreadFileSync(r + '/Server/server.txt');\nwriteFileSync(r + '/Client/SDK.hpp', 'overridden');\n";
+  const ok = applyOverrides(edits);
+  if (!ok) return t.skip('no PowerShell here');
+  assert.equal(ok.code, 0, ok.out);
+  assert.equal(ok.sdk, 'overridden');
+  for (const bad of ['process.exitCode = 1;\n', null]) {
+    const r = applyOverrides(bad);
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /::error title=sdk::/);
+    assert.equal(r.sdk, 'dumped');
+  }
+});
+
 // Runs the "Outputs and result" step for a made-up state; returns its status output and exit code.
 function finalStatus({ login = false, boot = null, usmapOk = '', upload = '', sdkUpload = 'success', stage = '', cleanup = 'success', reasonFile = '', cleanupReasonFile = '', extractReasonFile = '' }) {
   const dir = mkdtempSync(join(tmpdir(), 'sr-final-'));
