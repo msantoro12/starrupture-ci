@@ -30,10 +30,8 @@ name: SR server check
 # it reads the PDB alone) and Server Release (sr-aobscan-server.exe) for the address scan. The scanner is
 # the loader ref's own tools/AobScan; a scanner_ref (blank by default) lays scanner_repo@scanner_ref's copy
 # over it, for a replay or an older loader.
-# Until loader 1.28.0 is on main, the loader_ref default is release/1.28.0 (.github/sr-pipeline/README.md,
-# "The server check's loader ref": what to set back at the release). A live publish still takes the released
-# loader only: loader_ref main and the default repositories, never a scanner override (SCANNER_DEFAULTS
-# requires a blank scanner_ref).
+# The loader_ref default is main. A live publish takes the released loader only: loader_ref main and the
+# default repositories, never a scanner override (SCANNER_DEFAULTS requires a blank scanner_ref).
 #
 # Trust: the scanner is built from the same two owners the client check allows (msantoro12 and
 # AlienXAXS) and runs on a runner that holds no secret. Only the two jobs after it hold one: server-map the TEST key
@@ -58,7 +56,7 @@ on:
         default: 'AlienXAXS/StarRupture-ModLoader'
       loader_ref:
         type: string
-        default: 'release/1.28.0'
+        default: 'main'
       scanner_repo:
         type: string
         default: 'msantoro12/StarRupture-ModLoader'
@@ -87,9 +85,9 @@ on:
         type: string
         default: 'AlienXAXS/StarRupture-ModLoader'
       loader_ref:
-        description: 'Loader branch the scanner is built in (the default is the next release; a live publish needs main)'
+        description: 'Loader branch the scanner is built in'
         type: string
-        default: 'release/1.28.0'
+        default: 'main'
       scanner_repo:
         description: 'Repository of the scanner_ref override (only tools/AobScan is taken from it; unused when scanner_ref is blank)'
         type: string
@@ -720,7 +718,7 @@ jobs:
   server-row-alert:
     name: server-row-alert
     needs: [server-layout, server-map]
-    if: ${{ !cancelled() && needs.server-map.result == 'success' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && inputs.loader_repo == 'AlienXAXS/StarRupture-ModLoader' && inputs.loader_ref == 'release/1.28.0' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
+    if: ${{ !cancelled() && needs.server-map.result == 'success' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && inputs.loader_repo == 'AlienXAXS/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true
