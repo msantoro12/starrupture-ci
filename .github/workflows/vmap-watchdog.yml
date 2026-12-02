@@ -19,7 +19,7 @@ on:
       loader_repo:
         description: 'Loader repository whose Latest release holds the published feed'
         type: string
-        default: 'AlienXAXS/StarRupture-ModLoader'
+        default: 'StarRupture-ModLoader/StarRupture-ModLoader'
 
 permissions:
   contents: read
@@ -41,7 +41,7 @@ jobs:
             title: The signed mod index on the loader's Latest release is behind
     env:
       GH_TOKEN: ${{ github.token }}
-      LOADER_REPO: ${{ inputs.loader_repo || 'AlienXAXS/StarRupture-ModLoader' }}
+      LOADER_REPO: ${{ inputs.loader_repo || 'StarRupture-ModLoader/StarRupture-ModLoader' }}
       FEED_ASSET: ${{ matrix.asset }}
       ISSUE_TITLE: ${{ matrix.title }}
     steps:

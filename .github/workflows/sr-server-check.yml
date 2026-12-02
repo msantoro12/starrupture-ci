@@ -34,7 +34,7 @@ name: SR server check
 # default repositories, never a scanner override (SCANNER_DEFAULTS requires a blank scanner_ref).
 #
 # Trust: the scanner is built from the same two owners the client check allows (msantoro12 and
-# AlienXAXS) and runs on a runner that holds no secret. Only the two jobs after it hold one: server-map the TEST key
+# StarRupture-ModLoader) and runs on a runner that holds no secret. Only the two jobs after it hold one: server-map the TEST key
 # (VMAP_SIGN_KEY_TEST, which no loader trusts) and server-publish the release key (VMAP_SIGN_KEY). Both run
 # this repository's scripts only, never the scanner or any file from the loader repository.
 # Game files only live on the runner: never cached, never uploaded.
@@ -53,7 +53,7 @@ on:
         default: false
       loader_repo:
         type: string
-        default: 'AlienXAXS/StarRupture-ModLoader'
+        default: 'StarRupture-ModLoader/StarRupture-ModLoader'
       loader_ref:
         type: string
         default: 'main'
@@ -83,7 +83,7 @@ on:
       loader_repo:
         description: 'Loader repository the scanner is built in'
         type: string
-        default: 'AlienXAXS/StarRupture-ModLoader'
+        default: 'StarRupture-ModLoader/StarRupture-ModLoader'
       loader_ref:
         description: 'Loader branch the scanner is built in'
         type: string
@@ -132,10 +132,10 @@ jobs:
           SCANNER_REPO: ${{ inputs.scanner_repo }}
           SCANNER_REF: ${{ inputs.scanner_ref }}
         run: |
-          if ($env:LOADER_REPO -notmatch '^(msantoro12|AlienXAXS)/StarRupture-ModLoader$') {
+          if ($env:LOADER_REPO -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-ModLoader$') {
             throw "loader_repo '$($env:LOADER_REPO)' is not allowed"
           }
-          if ($env:SCANNER_REPO -notmatch '^(msantoro12|AlienXAXS)/StarRupture-ModLoader$') {
+          if ($env:SCANNER_REPO -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-ModLoader$') {
             throw "scanner_repo '$($env:SCANNER_REPO)' is not allowed"
           }
           # The loader ref gives the scanner source and the plugin header, a scanner_ref the scanner source: each is
@@ -718,7 +718,7 @@ jobs:
   server-row-alert:
     name: server-row-alert
     needs: [server-layout, server-map]
-    if: ${{ !cancelled() && needs.server-map.result == 'success' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && inputs.loader_repo == 'AlienXAXS/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
+    if: ${{ !cancelled() && needs.server-map.result == 'success' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && inputs.loader_repo == 'StarRupture-ModLoader/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true
@@ -773,7 +773,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       LIVE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.live == true }}
       REHEARSAL: ${{ inputs.rehearsal == true }}
-      SCANNER_DEFAULTS: ${{ inputs.loader_repo == 'AlienXAXS/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
+      SCANNER_DEFAULTS: ${{ inputs.loader_repo == 'StarRupture-ModLoader/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
       VMAP_ASSET: version-map-server.v1.txt
       VMAP_HISTORY_REPO: ModLoaderServer
       STAGING_RELEASE: vmap-feed-rehearsal

@@ -1,17 +1,17 @@
 # Which plugin DLLs may reach sr-aobscan --plugin. The scanner loads the DLL, so its code runs: only a
-# DLL this run built from source may, and only from our own repositories or the nine AlienXAXS plugins.
+# DLL this run built from source may, and only from our own repositories or the nine StarRupture-ModLoader plugins.
 # A downloaded DLL never may, whoever published it. No input, variable or list entry adds to these.
 # sr-client-check.yml dot-sources this before every scanner call, and before a plugin is fetched.
 # Both checks also use it on a ref that names code compiled here (Assert-OwnRef, below).
 $ScanOwnRepos = '^(msantoro12/StarRupture-Plugin-[A-Za-z0-9_-]+|GoodStuffSoftware/sr-bestbuilder)$'
-$ScanThirdPartySource = '^AlienXAXS/StarRupture-Plugin-(BetterCheats|BetterDrone|WAILA|Codex|Compass|ProductionViewer|RuptureTimer|WaveOptimiser|CameraControls)$'
+$ScanThirdPartySource = '^StarRupture-ModLoader/StarRupture-Plugin-(BetterCheats|BetterDrone|WAILA|Codex|Compass|ProductionViewer|RuptureTimer|WaveOptimiser|CameraControls)$'
 
 # $null when a plugin from this source and repository may be built and scanned, else the reason.
 # $Source is how this run gets the DLL: only 'build' (built from source here) passes.
 function Get-ScanRefusal([string]$Source, [string]$Repo) {
     if ($Source -cne 'build') { return 'not scanned: gated (a downloaded DLL; only a DLL this run built from source is scanned)' }
     if ($Repo -cnotmatch $ScanOwnRepos -and $Repo -cnotmatch $ScanThirdPartySource) {
-        return "not scanned: gated (another author's source that is not one of the nine allowed AlienXAXS plugins)"
+        return "not scanned: gated (another author's source that is not one of the nine allowed StarRupture-ModLoader plugins)"
     }
     $null
 }

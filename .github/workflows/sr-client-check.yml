@@ -30,7 +30,7 @@ name: SR client check
 # Trust: the scanner and plugin code run in the job that held the Steam
 # login, after the login cache is deleted from disk. Deleting it does not
 # clear it from the runner's memory, so that code only ever comes from the
-# owners the inputs allow (msantoro12 and AlienXAXS; for a latest release also
+# owners the inputs allow (msantoro12 and StarRupture-ModLoader; for a latest release also
 # LetMeInside, the author of MiniMap and PersistentIdFix), the same trust as loader_ref, or a scanner_ref
 # override. The fork deploy keys are only in the auto-apply job (environment
 # fork-push), which
@@ -83,7 +83,7 @@ on:
         default: ''
       loader_repo:
         type: string
-        default: 'AlienXAXS/StarRupture-ModLoader'
+        default: 'StarRupture-ModLoader/StarRupture-ModLoader'
       loader_ref:
         type: string
         default: 'main'
@@ -95,16 +95,16 @@ on:
         default: ''
       plugins:
         type: string
-        default: 'AlienXAXS/StarRupture-Plugin-BetterCheats@main AlienXAXS/StarRupture-Plugin-BetterDrone@main AlienXAXS/StarRupture-Plugin-WAILA@main AlienXAXS/StarRupture-Plugin-Codex@main AlienXAXS/StarRupture-Plugin-Compass@main AlienXAXS/StarRupture-Plugin-ProductionViewer@main AlienXAXS/StarRupture-Plugin-RuptureTimer@main AlienXAXS/StarRupture-Plugin-WaveOptimiser@main AlienXAXS/StarRupture-Plugin-CameraControls@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
+        default: 'StarRupture-ModLoader/StarRupture-Plugin-BetterCheats@main StarRupture-ModLoader/StarRupture-Plugin-BetterDrone@main StarRupture-ModLoader/StarRupture-Plugin-WAILA@main StarRupture-ModLoader/StarRupture-Plugin-Codex@main StarRupture-ModLoader/StarRupture-Plugin-Compass@main StarRupture-ModLoader/StarRupture-Plugin-ProductionViewer@main StarRupture-ModLoader/StarRupture-Plugin-RuptureTimer@main StarRupture-ModLoader/StarRupture-Plugin-WaveOptimiser@main StarRupture-ModLoader/StarRupture-Plugin-CameraControls@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
       plugin_sdk_repo:
         type: string
-        default: 'AlienXAXS/StarRupture-Plugin-SDK'
+        default: 'StarRupture-ModLoader/StarRupture-Plugin-SDK'
       plugin_sdk_ref:
         type: string
         default: 'main'
       game_sdk_repo:
         type: string
-        default: 'AlienXAXS/StarRupture-Game-SDK'
+        default: 'StarRupture-ModLoader/StarRupture-Game-SDK'
       game_sdk_ref:
         type: string
         default: 'main'
@@ -219,9 +219,9 @@ on:
         type: string
         default: ''
       loader_repo:
-        description: 'Loader repository the patterns and the header come from (the released line: AlienXAXS main)'
+        description: 'Loader repository the patterns and the header come from (the released line: StarRupture-ModLoader main)'
         type: string
-        default: 'AlienXAXS/StarRupture-ModLoader'
+        default: 'StarRupture-ModLoader/StarRupture-ModLoader'
       loader_ref:
         description: 'Loader branch the patterns and the header come from'
         type: string
@@ -237,19 +237,19 @@ on:
       plugins:
         description: 'Plugins whose patterns are checked too: owner/repo@ref, space-separated'
         type: string
-        default: 'AlienXAXS/StarRupture-Plugin-BetterCheats@main AlienXAXS/StarRupture-Plugin-BetterDrone@main AlienXAXS/StarRupture-Plugin-WAILA@main AlienXAXS/StarRupture-Plugin-Codex@main AlienXAXS/StarRupture-Plugin-Compass@main AlienXAXS/StarRupture-Plugin-ProductionViewer@main AlienXAXS/StarRupture-Plugin-RuptureTimer@main AlienXAXS/StarRupture-Plugin-WaveOptimiser@main AlienXAXS/StarRupture-Plugin-CameraControls@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
+        default: 'StarRupture-ModLoader/StarRupture-Plugin-BetterCheats@main StarRupture-ModLoader/StarRupture-Plugin-BetterDrone@main StarRupture-ModLoader/StarRupture-Plugin-WAILA@main StarRupture-ModLoader/StarRupture-Plugin-Codex@main StarRupture-ModLoader/StarRupture-Plugin-Compass@main StarRupture-ModLoader/StarRupture-Plugin-ProductionViewer@main StarRupture-ModLoader/StarRupture-Plugin-RuptureTimer@main StarRupture-ModLoader/StarRupture-Plugin-WaveOptimiser@main StarRupture-ModLoader/StarRupture-Plugin-CameraControls@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
       plugin_sdk_repo:
-        description: 'Plugin SDK repository the plugins build against (msantoro12 or AlienXAXS)'
+        description: 'Plugin SDK repository the plugins build against (msantoro12 or StarRupture-ModLoader)'
         type: string
-        default: 'AlienXAXS/StarRupture-Plugin-SDK'
+        default: 'StarRupture-ModLoader/StarRupture-Plugin-SDK'
       plugin_sdk_ref:
         description: 'Plugin SDK ref the plugins build against'
         type: string
         default: 'main'
       game_sdk_repo:
-        description: 'Game SDK repository the plugins build against (msantoro12 or AlienXAXS)'
+        description: 'Game SDK repository the plugins build against (msantoro12 or StarRupture-ModLoader)'
         type: string
-        default: 'AlienXAXS/StarRupture-Game-SDK'
+        default: 'StarRupture-ModLoader/StarRupture-Game-SDK'
       game_sdk_ref:
         description: 'Game SDK ref the plugins build against'
         type: string
@@ -383,10 +383,10 @@ jobs:
         run: |
           # The scanner built here runs in the job that holds the Steam login,
           # so it only ever comes from the owner's fork or the upstream repo.
-          if ($env:LOADER_REPO -notmatch '^(msantoro12|AlienXAXS)/StarRupture-ModLoader$') {
+          if ($env:LOADER_REPO -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-ModLoader$') {
             throw "loader_repo '$($env:LOADER_REPO)' is not allowed"
           }
-          if ($env:SCANNER_REPO -notmatch '^(msantoro12|AlienXAXS)/StarRupture-ModLoader$') {
+          if ($env:SCANNER_REPO -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-ModLoader$') {
             throw "scanner_repo '$($env:SCANNER_REPO)' is not allowed"
           }
           # The loader ref gives the scanner source and the plugin header, a scanner_ref the scanner source: each is
@@ -676,8 +676,8 @@ jobs:
           # login cache is removed), so it only comes from known owners. The
           # Plugin SDK and the Game SDK are compiled into every plugin, so they
           # do too.
-          if ($env:PLUGIN_SDK_REPO -notmatch '^(msantoro12|AlienXAXS)/StarRupture-Plugin-SDK$') { throw "plugin_sdk_repo '$($env:PLUGIN_SDK_REPO)' is not allowed" }
-          if ($env:GAME_SDK_REPO -notmatch '^(msantoro12|AlienXAXS)/StarRupture-Game-SDK$') { throw "game_sdk_repo '$($env:GAME_SDK_REPO)' is not allowed" }
+          if ($env:PLUGIN_SDK_REPO -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-Plugin-SDK$') { throw "plugin_sdk_repo '$($env:PLUGIN_SDK_REPO)' is not allowed" }
+          if ($env:GAME_SDK_REPO -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-Game-SDK$') { throw "game_sdk_repo '$($env:GAME_SDK_REPO)' is not allowed" }
           if ($env:TEST_AUTOPILOT -eq 'true' -and ($env:PUBLISH -eq 'true' -or $env:MAP_MODE -ne 'true')) { throw 'test_autopilot needs map_mode on and publish off: a test run never publishes' }
           # owner/repo@latest-release is resolved here, through GitHub's
           # releases/latest (never a draft or a pre-release), to its tag and
@@ -688,7 +688,7 @@ jobs:
           # builds it or, under ci/scan-gate.ps1, reports it NOT-SCANNED; it
           # never becomes an artifact. A latest release that cannot be
           # resolved costs only that plugin, never the plan.
-          # A plugin whose owner is neither msantoro12 nor AlienXAXS (MiniMap, PersistentIdFix) is not taken at its
+          # A plugin of an owner ci/plugin-owners.json only pins (MiniMap, PersistentIdFix) is not taken at its
           # latest release: it is the reviewed release in its Pin in ci/plugin-names.json (tag, and the
           # sha256 of its client DLL), the one release the rig runs too. A newer release is only
           # reported for review (the `review` output) and changes nothing that is scanned or predicted.
@@ -724,7 +724,7 @@ jobs:
           # The loader's header and both SDKs are compiled into every plugin built here, including the ones the gate
           # then lets the scanner run (the plugins and key-sources jobs wait for this one): Assert-OwnRef, ci/scan-gate.ps1.
           . ./tool/ci/scan-gate.ps1
-          if ($env:LOADER_REPO -notmatch '^(msantoro12|AlienXAXS)/StarRupture-ModLoader$') { throw "loader_repo '$($env:LOADER_REPO)' is not allowed" }
+          if ($env:LOADER_REPO -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-ModLoader$') { throw "loader_repo '$($env:LOADER_REPO)' is not allowed" }
           foreach ($pair in @(@('loader_ref', $env:LOADER_REPO, $env:LOADER_REF), @('plugin_sdk_ref', $env:PLUGIN_SDK_REPO, $env:PLUGIN_SDK_REF), @('game_sdk_ref', $env:GAME_SDK_REPO, $env:GAME_SDK_REF))) {
             $what, $inRepo, $inRef = $pair
             Assert-OwnRef $what $inRepo $inRef $api
@@ -1039,8 +1039,8 @@ jobs:
             };
             const fail = (why) => { console.log("::error title=Key sources::" + why); process.exit(1); };
             const env = process.env;
-            if (!/^(msantoro12|AlienXAXS)\/StarRupture-Game-SDK$/.test(env.GAME_SDK_REPO || "")) fail(`game_sdk_repo "${env.GAME_SDK_REPO}" is not allowed`);
-            if (!/^(msantoro12|AlienXAXS)\/StarRupture-ModLoader$/.test(env.LOADER_REPO || "")) fail(`loader_repo "${env.LOADER_REPO}" is not allowed`);
+            if (!/^(msantoro12|StarRupture-ModLoader)\/StarRupture-Game-SDK$/.test(env.GAME_SDK_REPO || "")) fail(`game_sdk_repo "${env.GAME_SDK_REPO}" is not allowed`);
+            if (!/^(msantoro12|StarRupture-ModLoader)\/StarRupture-ModLoader$/.test(env.LOADER_REPO || "")) fail(`loader_repo "${env.LOADER_REPO}" is not allowed`);
             const part = "[A-Za-z0-9][A-Za-z0-9._-]*";
             const re = new RegExp("^msantoro12/StarRupture-Plugin-([A-Za-z0-9_-]+)@(" + part + "(?:/" + part + ")*)(?::([0-9a-f]{40}))?$");
             const seen = new Set();
@@ -2122,7 +2122,7 @@ jobs:
 
       # ---- The rig's plugin set -----------------------------------------------
       # The rig does not run the plugin builds scanned above: it runs the Latest released plugins
-      # (MOD_OWNER's, AlienXAXS by default) and the reviewed release of each plugin of another
+      # (MOD_OWNER's, StarRupture-ModLoader by default) and the reviewed release of each plugin of another
       # author (the Pin in ci/plugin-names.json). The exact set is resolved here by the rig's own
       # script, and its tags go to both rigs so they run these very releases. All of them are
       # downloaded DLLs, so none is downloaded here or given to the scanner (ci/scan-gate.ps1):
@@ -2151,7 +2151,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          MOD_OWNER: ${{ vars.MOD_OWNER || 'AlienXAXS' }}
+          MOD_OWNER: ${{ vars.MOD_OWNER || 'StarRupture-ModLoader' }}
         run: ./ci-rig/ci/client-rig-set.ps1 -Mode Resolve -Branch $env:BRANCH -Owner $env:MOD_OWNER -PlanPath (Join-Path $env:RUNNER_TEMP 'rig-plan.json')
 
       - name: Record the rig's plugin set (not scanned)
@@ -2254,7 +2254,7 @@ jobs:
           if (-not $metas.Count) { throw 'no built plugin: nothing names the Game-SDK and loader commits to read' }
           # Every plugin was built against the same loader and Game-SDK commits.
           $sdk = Join-Path $work 'game-sdk'
-          if ($metas[0].gameSdkRepo -notmatch '^(msantoro12|AlienXAXS)/StarRupture-Game-SDK$') { throw 'plugin.json does not name an allowed Game SDK repository' }
+          if ($metas[0].gameSdkRepo -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-Game-SDK$') { throw 'plugin.json does not name an allowed Game SDK repository' }
           Get-Source $metas[0].gameSdkRepo $metas[0].gameSdk $sdk
           $loaderTable = Join-Path $work 'loader-table.h'
           # The loader keeps one layout table per game build, core/layout_table_<CL>.generated.h, <CL> being the
@@ -2580,10 +2580,10 @@ jobs:
               if ($p.source -eq 'release') { $r.verdict = 'PATCH'; $r.reasons = @("another author's released plugin: information only, nothing is pushed or built from it"); $results.Add($r); continue }
 
               # Rebuilt exactly as the plugins job built the scanned DLL.
-              if ($meta.loaderRepo -notmatch '^(msantoro12|AlienXAXS)/StarRupture-ModLoader$' -or $meta.loaderInterface -notmatch '^[0-9a-f]{40}$') { throw 'plugin.json does not name the loader interface it was built against' }
-              if ($meta.pluginSdkRepo -notmatch '^(msantoro12|AlienXAXS)/StarRupture-Plugin-SDK$') { throw 'plugin.json does not name an allowed Plugin SDK repository' }
+              if ($meta.loaderRepo -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-ModLoader$' -or $meta.loaderInterface -notmatch '^[0-9a-f]{40}$') { throw 'plugin.json does not name the loader interface it was built against' }
+              if ($meta.pluginSdkRepo -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-Plugin-SDK$') { throw 'plugin.json does not name an allowed Plugin SDK repository' }
               Get-Source $meta.pluginSdkRepo $meta.pluginSdk "$d\plugin-sdk"
-              if ($meta.gameSdkRepo -notmatch '^(msantoro12|AlienXAXS)/StarRupture-Game-SDK$') { throw 'plugin.json does not name an allowed Game SDK repository' }
+              if ($meta.gameSdkRepo -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-Game-SDK$') { throw 'plugin.json does not name an allowed Game SDK repository' }
               Get-Source $meta.gameSdkRepo $meta.gameSdk "$d\game-sdk"
               Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$($meta.loaderRepo)/$($meta.loaderInterface)/StarRupture-ModLoader-Core/plugins/plugin_interface.h" `
                 -OutFile "$d\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60
@@ -2636,7 +2636,7 @@ jobs:
               $r.offsets = @($v.offsets)
               # Only a verified fix of one of the nine, and it is pushed to the owner's fork of that plugin
               # (auto-apply), however the commit it is built on was read: AlienX's main or the fork's branch.
-              if ($r.verdict -in 'FIXED', 'PARTIAL' -and $p.source -eq 'build' -and $p.repo -match '^(msantoro12|AlienXAXS)/StarRupture-Plugin-(BetterCheats|BetterDrone|WAILA|Codex|Compass|ProductionViewer|RuptureTimer|WaveOptimiser|CameraControls)$') {
+              if ($r.verdict -in 'FIXED', 'PARTIAL' -and $p.source -eq 'build' -and $p.repo -match '^(msantoro12|StarRupture-ModLoader)/StarRupture-Plugin-(BetterCheats|BetterDrone|WAILA|Codex|Compass|ProductionViewer|RuptureTimer|WaveOptimiser|CameraControls)$') {
                 $push.Add([ordered]@{ name = $p.name; sha = $r.sha; tree = $r.tree; cl = $cl; referenceCl = $refCl; verdict = $r.verdict; plan = $plan })
               }
             } catch {
@@ -4312,7 +4312,7 @@ jobs:
       other_cl: ${{ steps.plan.outputs.other_cl }}
     env:
       GH_TOKEN: ${{ github.token }}
-      MOD_OWNER: ${{ vars.MOD_OWNER || 'AlienXAXS' }}
+      MOD_OWNER: ${{ vars.MOD_OWNER || 'StarRupture-ModLoader' }}
       SEQ: ${{ needs.map-mode.outputs.seq }}
       OTHER_CL: ${{ needs.map-mode.outputs.other_cl }}
       OTHER_BRANCH: ${{ needs.map-mode.outputs.other_branch }}
@@ -4367,7 +4367,7 @@ jobs:
               process.stdout.write(d.added.length + " " + d.changed.length + " " + names.slice(0, 5).join("; ") + (names.length > 5 ? "; and " + (names.length - 5) + " more" : ""));
             ' "$@"
           }
-          case "$MOD_OWNER" in msantoro12|AlienXAXS) ;; *) finish FAIL "MOD_OWNER '$MOD_OWNER' is not an owner the pipeline reads" ;; esac
+          case "$MOD_OWNER" in msantoro12|StarRupture-ModLoader) ;; *) finish FAIL "MOD_OWNER '$MOD_OWNER' is not an owner the pipeline reads" ;; esac
           if [ -n "$FEED_LOADER_REF" ]; then
             [ "$PUBLISH" = false ] || finish FAIL "feed_loader_ref is for a proof run and is refused with publish on"
             printf '%s' "$FEED_LOADER_REF" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$' && ! printf '%s' "$FEED_LOADER_REF" | grep -Eq '\.\.|//|/$|\.lock$|\.$' \
@@ -4487,7 +4487,7 @@ jobs:
         with:
           configuration: Client Release
           build_tag: ${{ env.BUILD_TAG }}
-          manifest_url: ${{ github.server_url }}/${{ vars.MOD_OWNER || 'AlienXAXS' }}/StarRupture-ModLoader/releases/latest/download/manifest-client.json
+          manifest_url: ${{ github.server_url }}/${{ vars.MOD_OWNER || 'StarRupture-ModLoader' }}/StarRupture-ModLoader/releases/latest/download/manifest-client.json
           log_file: ${{ env.MSBUILD_LOG }}
 
       - name: Check the define reached the compiler
@@ -5199,7 +5199,7 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::bad commit or tree id'; exit 1; }
           [[ "$CL" =~ ^[0-9]+$ && "$REFERENCE_CL" =~ ^[0-9]*$ ]] || { echo '::error::bad CL'; exit 1; }
           [[ "$VERDICT" =~ ^(FIXED|PARTIAL)$ ]] || { echo '::error::bad verdict'; exit 1; }
-          planned="$(jq -r --arg n "$NAME" '.[] | select(.name == $n and .source == "build" and (.repo == "AlienXAXS/StarRupture-Plugin-" + $n or .repo == "msantoro12/StarRupture-Plugin-" + $n)) | .repo + " " + .sha' <<< "$PLAN")"
+          planned="$(jq -r --arg n "$NAME" '.[] | select(.name == $n and .source == "build" and (.repo == "StarRupture-ModLoader/StarRupture-Plugin-" + $n or .repo == "msantoro12/StarRupture-Plugin-" + $n)) | .repo + " " + .sha' <<< "$PLAN")"
           [ "${planned#* }" = "$SHA" ] || { echo "::error::$SHA is not the commit plugin-plan resolved for $NAME"; exit 1; }
           echo "repo=${planned% *}" >> "$GITHUB_OUTPUT"
 
@@ -5477,7 +5477,7 @@ jobs:
             foreach ($p in @($af.plugins)) {
               $where = '-'
               if ($p.verdict -eq 'PATCH') { $where = "information only: ``$($p.patch)`` in the run's artifact, not pushed" }
-              elseif ($p.verdict -in 'FIXED', 'PARTIAL' -and $p.repo -match '^(msantoro12|AlienXAXS)/(StarRupture-Plugin-[A-Za-z0-9_-]+)$') {
+              elseif ($p.verdict -in 'FIXED', 'PARTIAL' -and $p.repo -match '^(msantoro12|StarRupture-ModLoader)/(StarRupture-Plugin-[A-Za-z0-9_-]+)$') {
                 # The branch is on the owner's fork of the plugin, whichever repository the commit was read from.
                 $fork = "msantoro12/$($Matches[2])"
                 $where = 'not pushed (see the auto-apply job)'

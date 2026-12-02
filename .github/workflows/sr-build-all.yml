@@ -23,7 +23,7 @@ on:
         type: string
         default: 'main'
       loader_repo:
-        description: 'ModLoader repository, owner/name (blank: the default owner; only msantoro12 or AlienXAXS StarRupture-ModLoader)'
+        description: 'ModLoader repository, owner/name (blank: the default owner; only msantoro12 or StarRupture-ModLoader StarRupture-ModLoader)'
         type: string
         default: ''
       plugin_sdk_branch:
@@ -91,10 +91,10 @@ permissions: {}
 env:
   # Account that owns the mod repos being checked. Repo variable MOD_OWNER
   # overrides the default.
-  OWNER: ${{ vars.MOD_OWNER || 'AlienXAXS' }}
+  OWNER: ${{ vars.MOD_OWNER || 'StarRupture-ModLoader' }}
   # Loader repository. Blank input keeps the owner above; a value must pass
   # the allowlist in the "Check the loader repository" step.
-  LOADER_REPO: ${{ inputs.loader_repo || format('{0}/StarRupture-ModLoader', vars.MOD_OWNER || 'AlienXAXS') }}
+  LOADER_REPO: ${{ inputs.loader_repo || format('{0}/StarRupture-ModLoader', vars.MOD_OWNER || 'StarRupture-ModLoader') }}
   LOADER_REPO_INPUT: ${{ inputs.loader_repo }}
 
 jobs:
@@ -110,8 +110,8 @@ jobs:
         run: |
           # Only our own branches are built, never an arbitrary repository.
           case "$LOADER_REPO_INPUT" in
-            ''|msantoro12/StarRupture-ModLoader|AlienXAXS/StarRupture-ModLoader) ;;
-            *) echo "::error::loader_repo '$LOADER_REPO_INPUT' is not allowed; use msantoro12/StarRupture-ModLoader or AlienXAXS/StarRupture-ModLoader"; exit 1 ;;
+            ''|msantoro12/StarRupture-ModLoader|StarRupture-ModLoader/StarRupture-ModLoader) ;;
+            *) echo "::error::loader_repo '$LOADER_REPO_INPUT' is not allowed; use msantoro12/StarRupture-ModLoader or StarRupture-ModLoader/StarRupture-ModLoader"; exit 1 ;;
           esac
 
       - name: Check out the loader headers
@@ -177,8 +177,8 @@ jobs:
         run: |
           # Only our own branches are built, never an arbitrary repository.
           case "$LOADER_REPO_INPUT" in
-            ''|msantoro12/StarRupture-ModLoader|AlienXAXS/StarRupture-ModLoader) ;;
-            *) echo "::error::loader_repo '$LOADER_REPO_INPUT' is not allowed; use msantoro12/StarRupture-ModLoader or AlienXAXS/StarRupture-ModLoader"; exit 1 ;;
+            ''|msantoro12/StarRupture-ModLoader|StarRupture-ModLoader/StarRupture-ModLoader) ;;
+            *) echo "::error::loader_repo '$LOADER_REPO_INPUT' is not allowed; use msantoro12/StarRupture-ModLoader or StarRupture-ModLoader/StarRupture-ModLoader"; exit 1 ;;
           esac
 
       - name: Checkout repository
