@@ -1,7 +1,26 @@
 {
-  "trusted": ["msantoro12", "AlienXAXS"],
+  "trusted": ["msantoro12"],
   "pinned": ["LetMeInside"],
   "restricted": {
+    "StarRupture-ModLoader": {
+      "StarRupture-Plugin-BetterCheats": "BetterCheats",
+      "StarRupture-Plugin-BetterDrone": "BetterDrone",
+      "StarRupture-Plugin-BetterLoading": "BetterLoading",
+      "StarRupture-Plugin-CameraControls": "CameraControls",
+      "StarRupture-Plugin-Codex": "Codex",
+      "StarRupture-Plugin-Compass": "Compass",
+      "StarRupture-Plugin-KeepTicking": "KeepTicking",
+      "StarRupture-Plugin-ProductionViewer": "ProductionViewer",
+      "StarRupture-Plugin-RuptureTimer": "RuptureTimer",
+      "StarRupture-Plugin-ServerUtility": "ServerUtility",
+      "StarRupture-Plugin-WAILA": "WAILA",
+      "StarRupture-Plugin-WaveOptimiser": "WaveOptimiser"
+    },
+    "AlienXAXS": {
+      "StarRupture-Plugin-BetterMap": "BetterMap",
+      "StarRupture-Plugin-BetterSaving": "BetterSaving",
+      "StarRupture-Plugin-DecorationRemover": "DecorationRemover"
+    },
     "GoodStuffSoftware": { "sr-bestbuilder": "BestBuilder" }
   }
 }

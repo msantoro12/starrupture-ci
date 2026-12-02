@@ -361,7 +361,7 @@ jobs:
       EXTRACTOR_REF: ${{ needs.build.outputs.extractor_ref }}
       TOOLS_ARTIFACT: ${{ needs.build.outputs.tools_artifact }}
       DUMPER7_COMMIT: ${{ needs.build.outputs.dumper7_commit }}
-      # PIN (see TRUST). The commit of AlienXAXS/StarRupture-Game-SDK whose
+      # PIN (see TRUST). The commit of StarRupture-ModLoader/StarRupture-Game-SDK whose
       # tools/apply-runtime-overrides.mjs runs on the dump in this job. Moving it is a deliberate
       # change, made only after reading the script at the new commit (and checking that the fetch
       # step's sparse-checkout still lists every file it needs).
@@ -495,7 +495,7 @@ jobs:
         if: always() && steps.sdk.outputs.ok == 'true' && steps.cleanup.outcome == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: AlienXAXS/StarRupture-Game-SDK
+          repository: StarRupture-ModLoader/StarRupture-Game-SDK
           ref: ${{ env.GAME_SDK_OVERRIDES_REF }}
           path: game-sdk-overrides
           persist-credentials: false

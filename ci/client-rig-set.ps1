@@ -59,7 +59,7 @@ param(
     [string]$FeedCl = '',
     [switch]$FeedLive,
     # Owner of the mod repos: the same two the other pipeline workflows accept.
-    [string]$Owner = 'AlienXAXS',
+    [string]$Owner = 'StarRupture-ModLoader',
     [string]$PlanPath = '',
     [string]$DownloadDir = 'D:\rig-dl',
     [string]$InstallDir = '',
@@ -79,7 +79,7 @@ if (-not $PlanPath) { $PlanPath = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNE
 # the log must show. LoggedVersion, when present, is the exact version that plugin's DLL logs where that differs
 # from its tag; the rig then expects that string, and LoggedVersionNote says why.
 # Remove both once the plugin logs its real version. Pin = { Tag, Digest } is the one reviewed release of a plugin whose owner is
-# neither msantoro12 nor AlienXAXS: such a plugin runs beside the live Steam login only at that tag,
+# not trusted in ci/plugin-owners.json: such a plugin runs beside the live Steam login only at that tag,
 # and only when the release API's digest for its client DLL is that sha256. A plugin of a third
 # party without a Pin is refused, and a newer Latest release is reported (never run) for review.
 # UiOffInitFailure, when present, is the one ERROR text of a plugin whose init needs the UI layer the rig
@@ -211,7 +211,7 @@ function Resolve-Plan {
     # The branches the pipeline rigs: the one list, shared with the watcher's poll and the check.
     $rigBranches = @(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\.github\sr-pipeline\rig-branches.json') | ConvertFrom-Json | ForEach-Object { $_ })
     if ($Branch -cnotin $rigBranches) { throw "branch '$Branch' is not one of the rig branches ($($rigBranches -join ', '))" }
-    if ($Owner -cnotin 'AlienXAXS', 'msantoro12') { throw "mod owner '$Owner' is not AlienXAXS or msantoro12" }
+    if ($Owner -cnotin 'StarRupture-ModLoader', 'msantoro12') { throw "mod owner '$Owner' is not StarRupture-ModLoader or msantoro12" }
 
     # ---- inputs ----
     $tagIn = Read-Pairs $Tags 'tags'

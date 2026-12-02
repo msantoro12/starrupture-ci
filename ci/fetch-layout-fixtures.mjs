@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Download the full Dumper-7 Assertions.inl files behind the layout-diff
-// fixtures (about 270 MB, too big to commit) from AlienXAXS/StarRupture-Game-SDK.
+// fixtures (about 270 MB, too big to commit) from StarRupture-ModLoader/StarRupture-Game-SDK.
 //
 //   node ci/fetch-layout-fixtures.mjs [--out <dir>]      default: out/layout-full
 //
@@ -47,7 +47,7 @@ function main(argv) {
       if (existsSync(dest) && sha256(readFileSync(dest)) === SHA256[name]) continue;
       const buf = execFileSync(
         'gh',
-        ['api', '-H', 'Accept: application/vnd.github.raw', `repos/AlienXAXS/StarRupture-Game-SDK/contents/${side}/Assertions.inl?ref=${sha}`],
+        ['api', '-H', 'Accept: application/vnd.github.raw', `repos/StarRupture-ModLoader/StarRupture-Game-SDK/contents/${side}/Assertions.inl?ref=${sha}`],
         { maxBuffer: 256 * 1024 * 1024, windowsHide: true },
       );
       if (sha256(buf) !== SHA256[name]) throw new Error(`${name}: sha256 mismatch after download`);

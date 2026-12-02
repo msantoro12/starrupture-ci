@@ -10,7 +10,7 @@ name: SR client rig
 # called job sees an environment secret only when its caller passes it. There is no schedule and no pull_request trigger. Details and a caller
 # example: .github/sr-pipeline/README.md ("Client test rig").
 # The Steam login is live while candidate code runs: run only candidates built from our own
-# branches (msantoro12 and AlienXAXS repos), never a fork PR or anything built from issue text.
+# branches (msantoro12 and StarRupture-ModLoader repos), never a fork PR or anything built from issue text.
 #
 # One game session per account: runs queue, and GitHub keeps one waiting run per group (a
 # third run replaces the second). Nothing cancels a run that is going.
@@ -186,7 +186,7 @@ jobs:
       FEED_SEQ: ${{ inputs.feed_seq }}
       FEED_CL: ${{ inputs.feed_cl }}
       LIVE_FEED: ${{ inputs.live_feed }}
-      MOD_OWNER: ${{ vars.MOD_OWNER || 'AlienXAXS' }}
+      MOD_OWNER: ${{ vars.MOD_OWNER || 'StarRupture-ModLoader' }}
       DOWNLOAD_DIR: D:\rig-dl
       # One name per rig run. A caller's run id is the top-level run's, so the several rigs of one run (the
       # client check runs two per call, sr-watch up to two calls) need the branch and the candidate

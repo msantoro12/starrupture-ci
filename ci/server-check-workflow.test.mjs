@@ -72,7 +72,7 @@ test('trust: the scanner and the layout check hold no secret; the TEST key is re
   assert.equal([...wf.matchAll(/\n +issues: \w+/g)].length, 1, 'issues is asked for once');
   assert.match(job(wf, 'server-row-alert'), /\n {4}permissions:\n {6}contents: read\n {6}issues: write\n/, 'by the row alert job only');
   const build = job(wf, 'server-scanner');
-  assert.ok(build.includes("'^(msantoro12|AlienXAXS)/StarRupture-ModLoader$'") && build.includes('is not allowed'));
+  assert.ok(build.includes("'^(msantoro12|StarRupture-ModLoader)/StarRupture-ModLoader$'") && build.includes('is not allowed'));
   assert.ok((wf.match(/persist-credentials: false/g) ?? []).length === (wf.match(/uses: actions\/checkout@/g) ?? []).length, 'no checkout keeps the token');
   // The job that holds the key checks out this repository's scripts only: no loader, no scanner, no input-named repository.
   assert.ok(!/repository:/.test(map + publish), 'the map and publish jobs take no other repository');

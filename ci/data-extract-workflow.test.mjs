@@ -245,7 +245,7 @@ test('the overrides script comes from one pinned full commit sha, with only the 
   assert.equal(extract.match(/^\s+GAME_SDK_OVERRIDES_REF: .*$/gm).length, 1, 'the pin is set in one place');
   assert.match(extractJob, /\n {6}GAME_SDK_OVERRIDES_REF: [0-9a-f]{40}\n/);
   const get = stepOf(extractJob, 'Fetch the runtime overrides script');
-  assert.match(get, /repository: AlienXAXS\/StarRupture-Game-SDK\n\s+ref: \$\{\{ env\.GAME_SDK_OVERRIDES_REF \}\}\n/);
+  assert.match(get, /repository: StarRupture-ModLoader\/StarRupture-Game-SDK\n\s+ref: \$\{\{ env\.GAME_SDK_OVERRIDES_REF \}\}\n/);
   assert.match(get, /persist-credentials: false/);
   assert.match(get, /sparse-checkout: \|\n\s+\/tools\/apply-runtime-overrides\.mjs\n\s+\/Server\/SDK\/Basic\.hpp\n\s+\/Server\/SDK\/CoreUObject_classes\.hpp\n\s+\/Server\/SDK\/Engine_functions\.cpp$/m);
 });
