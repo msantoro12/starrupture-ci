@@ -4,7 +4,7 @@ run-name: SR mod index ${{ inputs.loader_ref }}
 # Builds, signs and publishes the signed mod index (mod-index.v1.txt, the loader's mod-index/index.json carried byte
 # for byte inside the signed envelope; grammar in ci/mod-index.mjs). The first job (loader-ref, no loader content and no
 # loader code) turns `loader_ref` (default main) into one full commit id of the loader repository
-# (AlienXAXS/StarRupture-ModLoader) and refuses it unless that repository's main or a release branch of it
+# (StarRupture-ModLoader/StarRupture-ModLoader) and refuses it unless that repository's main or a release branch of it
 # (release/next, release/<x.y.z>) reaches the commit (`ci/mod-index.mjs loader-ref`). Everything of the loader is read
 # by that id. The second reads index.json through the contents API, checks it with the loader's own builder
 # (.github/vmap/build-mod-index.mjs, read at the same commit) and the run ends green without a publish when the index is
@@ -89,7 +89,7 @@ jobs:
       state: ${{ steps.read.outputs.state }}
     env:
       GH_TOKEN: ${{ github.token }}
-      LOADER_REPO: AlienXAXS/StarRupture-ModLoader
+      LOADER_REPO: StarRupture-ModLoader/StarRupture-ModLoader
       LOADER_SHA: ${{ needs.loader-ref.outputs.sha }}
     steps:
       # The loader's index.json at the checked commit, byte for byte. A 404 (no mod-index/index.json there yet) ends the
@@ -152,7 +152,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       LIVE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-mod-index.yml@') && github.event_name == 'workflow_dispatch' && inputs.live == true }}
-      LOADER_REPO: AlienXAXS/StarRupture-ModLoader
+      LOADER_REPO: StarRupture-ModLoader/StarRupture-ModLoader
       LOADER_SHA: ${{ needs.loader-ref.outputs.sha }}
       STAGING_RELEASE: vmap-feed-rehearsal
     steps:

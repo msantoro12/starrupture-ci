@@ -130,7 +130,7 @@ test('the loader ref gate: its own job before any loader code; every loader read
 });
 
 test('the loader repository: its code runs in its own job with no secret, no environment and a read-only token, last; no file of it reaches the signing job', () => {
-  assert.match(loaderJob, /\n {6}LOADER_REPO: AlienXAXS\/StarRupture-ModLoader\n {6}LOADER_SHA: /);
+  assert.match(loaderJob, /\n {6}LOADER_REPO: StarRupture-ModLoader\/StarRupture-ModLoader\n {6}LOADER_SHA: /);
   assert.ok(!/repository:/.test(wf), 'no other repository is checked out');
   assert.match(loaderJob, /\n {4}permissions:\n {6}contents: read\n/);
   assert.ok(!/environment:|secrets\.|VMAP_SIGN_KEY|uses: actions\/checkout/.test(loaderJob), 'the loader job has no environment, no secret and no checkout of this repository');
@@ -225,7 +225,7 @@ test('sr-watch leg: the existing poll only, a needs-free plan job that cannot fa
   assert.ok(!/\n {4}needs:/.test(plan), 'the plan job has no needs');
   assert.match(plan, /\n {4}continue-on-error: true\n/);
   assert.match(plan, /\n {4}permissions:\n {6}contents: read\n/);
-  assert.ok(plan.includes('contents/mod-index/index.json?ref=main') && plan.includes('LOADER_REPO: AlienXAXS/StarRupture-ModLoader'));
+  assert.ok(plan.includes('contents/mod-index/index.json?ref=main') && plan.includes('LOADER_REPO: StarRupture-ModLoader/StarRupture-ModLoader'));
   assert.ok(plan.includes('gh release download vmap-feed-rehearsal --pattern mod-index.v1.txt') && !/releases\/tags\/vmap-feed(?!-)|release download vmap-feed(?!-)/.test(plan), 'compared against the rehearsal prerelease only');
   assert.ok(plan.includes('node ci/mod-index.mjs same published/mod-index.v1.txt index.json') && plan.includes('state=none') && plan.includes('state=unchanged'));
   assert.ok(!/secrets\./.test(plan), 'the plan job holds no secret');
