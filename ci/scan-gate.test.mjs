@@ -53,14 +53,16 @@ const runOf = (name) => {
 };
 
 const OWN = 'msantoro12/StarRupture-Plugin-Foo';
-const THIRD = 'AlienXAXS/StarRupture-Plugin-WAILA';
+const THIRD = 'StarRupture-ModLoader/StarRupture-Plugin-WAILA';
 
-test('gate: only a DLL built here from our repositories or the nine AlienXAXS plugins may be scanned', ps, () => {
+test('gate: only a DLL built here from our repositories or the nine StarRupture-ModLoader plugins may be scanned', ps, () => {
   const cases = [
     ['build', OWN, true], ['build', THIRD, true], ['build', 'GoodStuffSoftware/sr-bestbuilder', true],
     ['release', OWN, false], ['release', THIRD, false], ['hosted', THIRD, false], ['', OWN, false], ['Build', OWN, false],
-    ['build', 'LetMeInside/StarRupture-Plugin-MiniMap', false], ['build', 'AlienXAXS/StarRupture-Plugin-MiniMap', false],
-    ['build', 'AlienXAXS/StarRupture-Plugin-WAILA-evil', false], ['build', 'alienxaxs/StarRupture-Plugin-WAILA', false],
+    ['build', 'LetMeInside/StarRupture-Plugin-MiniMap', false], ['build', 'StarRupture-ModLoader/StarRupture-Plugin-MiniMap', false],
+    ['build', 'StarRupture-ModLoader/StarRupture-Plugin-WAILA-evil', false], ['build', 'starrupture-modloader/StarRupture-Plugin-WAILA', false],
+    // The names before the move to the organization, and a repository of the organization that is not one of the nine.
+    ['build', 'AlienXAXS/StarRupture-Plugin-WAILA', false], ['build', 'StarRupture-ModLoader/StarRupture-Plugin-GoToItem', false], ['build', 'StarRupture-ModLoader/sr-bestbuilder', false],
     ['build', 'GoodStuffSoftware/other', false], ['build', `evil/${OWN}`, false], ['build', `${OWN}/x`, false],
   ];
   const out = runPs(scratch(), [
@@ -190,7 +192,7 @@ test('check step: a gated plugin is graded NOT-SCANNED and never reaches the sca
       error: 'no release "v1" | x\r\n::error::forged\n##[error]also <img> `tick` [a](b) @someone %0A ' + 'z'.repeat(400) },
     entry('WAILA', 'build', THIRD),
     entry('Foo', 'build', OWN, true),
-    entry('Codex', 'build', 'AlienXAXS/StarRupture-Plugin-Codex'),
+    entry('Codex', 'build', 'StarRupture-ModLoader/StarRupture-Plugin-Codex'),
   ];
   const step = runOf("Check the plugins' patterns");
   const from = step.indexOf('$results = foreach');

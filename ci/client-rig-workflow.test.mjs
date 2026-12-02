@@ -431,7 +431,7 @@ test('rig set: eleven plugins, MiniMap and PersistentIdFix from their author wit
     assert.ok(!('Owner' in p) && !('StripV' in p) && !('LoggedVersion' in p) && !('Pin' in p) && !('UiOffInitFailure' in p), `${p.Name}: unchanged`);
   }
   // Every plugin whose owner is neither the rig's nor the loader's author has a pin.
-  for (const p of names.filter((x) => x.Owner && !['msantoro12', 'AlienXAXS'].includes(x.Owner))) assert.ok(p.Pin?.Tag && /^sha256:[0-9a-f]{64}$/.test(p.Pin.Digest), `${p.Name} is pinned`);
+  for (const p of names.filter((x) => x.Owner && !['msantoro12', 'StarRupture-ModLoader'].includes(x.Owner))) assert.ok(p.Pin?.Tag && /^sha256:[0-9a-f]{64}$/.test(p.Pin.Digest), `${p.Name} is pinned`);
   assert.match(setup, /the eleven plugins/);
   assert.ok(!/one of the nine/.test(setup), 'the script no longer counts nine');
 });
@@ -517,7 +517,7 @@ test('rig set: Resolve gives eleven plugins, MiniMap and PersistentIdFix from Le
   assert.equal(pid.asset.name, 'PersistentIdFix-Client.dll', 'the client DLL, not the zip or the manifest');
   assert.equal(pid.uiOffInitFailure, 'PersistentIdFix: failed to initialize statistics UI');
   assert.ok(out.uris.includes(`https://api.github.com/repos/LetMeInside/StarRupture-Plugin-PersistentIdFix/releases/tags/${PID_TAG}`), out.uris.join('\n'));
-  assert.ok(!out.uris.some((u) => /AlienXAXS\/StarRupture-Plugin-PersistentIdFix/.test(u)), 'PersistentIdFix is not looked up under the rig owner');
+  assert.ok(!out.uris.some((u) => /StarRupture-ModLoader\/StarRupture-Plugin-PersistentIdFix/.test(u)), 'PersistentIdFix is not looked up under the rig owner');
   assert.equal(out.plan.downloads.find((d) => d.repo === 'StarRupture-Plugin-PersistentIdFix').digest, PID_HEX);
   const m = out.plan.plugins.find((p) => p.name === 'MiniMap');
   assert.equal(m.tag, PIN_TAG);
@@ -531,9 +531,9 @@ test('rig set: Resolve gives eleven plugins, MiniMap and PersistentIdFix from Le
   assert.equal(m.asset.name, 'MiniMap-Client.dll', 'the client DLL, not the zip or the manifest');
   // The pinned release is fetched by its tag; Latest is only asked about, to see whether a newer one waits.
   assert.ok(out.uris.includes(MINIMAP_PIN_URL), out.uris.join('\n'));
-  assert.ok(out.uris.includes('https://api.github.com/repos/AlienXAXS/StarRupture-Plugin-Codex/releases/latest'));
+  assert.ok(out.uris.includes('https://api.github.com/repos/StarRupture-ModLoader/StarRupture-Plugin-Codex/releases/latest'));
   assert.ok(!out.uris.some((u) => /StarRupture-Plugin-Codex\/releases\/tags/.test(u)), 'the nine owner and AlienX plugins resolve Latest, not a tag');
-  assert.ok(!out.uris.some((u) => /AlienXAXS\/StarRupture-Plugin-MiniMap/.test(u)), 'MiniMap is not looked up under the rig owner');
+  assert.ok(!out.uris.some((u) => /StarRupture-ModLoader\/StarRupture-Plugin-MiniMap/.test(u)), 'MiniMap is not looked up under the rig owner');
   // The other nine are as before: the tag is what the log must show.
   for (const p of out.plan.plugins.filter((x) => !THIRD_PARTY.includes(x.name))) assert.equal(p.expect, 'v1.0.0', `${p.name} keeps the tag`);
   // The cache key covers MiniMap's asset id and the reviewed digest, which is what the download is checked against.
@@ -652,7 +652,7 @@ test('rig set: expect_refused MiniMap is accepted for the branch that runs CL-12
   // A tag for a plugin of the rig's owners still works.
   const codex = resolveWithMock("-Branch public -Tags 'Codex=v0.9.0'");
   assert.equal(codex.r.status, 0, codex.text);
-  assert.ok(codex.uris.includes('https://api.github.com/repos/AlienXAXS/StarRupture-Plugin-Codex/releases/tags/v0.9.0'));
+  assert.ok(codex.uris.includes('https://api.github.com/repos/StarRupture-ModLoader/StarRupture-Plugin-Codex/releases/tags/v0.9.0'));
 });
 
 test('rig set: expect_decline marks the plan, is only true or false, and cannot be asked for beside expect_refused', (t) => {

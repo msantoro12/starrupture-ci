@@ -26,9 +26,9 @@ test('loader_repo: an optional input on dispatch and call, blank by default', ()
   for (const s of [call, dispatch]) assert.match(s, /loader_repo:\n(?:.*\n)*?\s+type: string\n\s+default: ''/);
 });
 
-test('loader_repo: blank resolves to the old expression, MOD_OWNER or AlienXAXS plus StarRupture-ModLoader', () => {
-  assert.match(wf, /LOADER_REPO: \$\{\{ inputs\.loader_repo \|\| format\('\{0\}\/StarRupture-ModLoader', vars\.MOD_OWNER \|\| 'AlienXAXS'\) \}\}/);
-  assert.match(wf, /OWNER: \$\{\{ vars\.MOD_OWNER \|\| 'AlienXAXS' \}\}/);
+test('loader_repo: blank resolves to the old expression, MOD_OWNER or StarRupture-ModLoader plus StarRupture-ModLoader', () => {
+  assert.match(wf, /LOADER_REPO: \$\{\{ inputs\.loader_repo \|\| format\('\{0\}\/StarRupture-ModLoader', vars\.MOD_OWNER \|\| 'StarRupture-ModLoader'\) \}\}/);
+  assert.match(wf, /OWNER: \$\{\{ vars\.MOD_OWNER \|\| 'StarRupture-ModLoader' \}\}/);
 });
 
 test('loader_repo: the allowlist fails both loader-checkout jobs before the checkout', () => {
@@ -38,7 +38,7 @@ test('loader_repo: the allowlist fails both loader-checkout jobs before the chec
     assert.ok(check >= 0, `${name}: has the check`);
     assert.ok(check < j.indexOf('actions/checkout'), `${name}: check runs before the checkout`);
     const body = j.slice(check, j.indexOf('actions/checkout'));
-    assert.match(body, /''\|msantoro12\/StarRupture-ModLoader\|AlienXAXS\/StarRupture-ModLoader\) ;;/);
+    assert.match(body, /''\|msantoro12\/StarRupture-ModLoader\|StarRupture-ModLoader\/StarRupture-ModLoader\) ;;/);
     assert.match(body, /\*\) echo "::error::loader_repo .* is not allowed.*exit 1/);
   }
 });
