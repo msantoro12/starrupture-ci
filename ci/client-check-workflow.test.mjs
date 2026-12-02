@@ -30,10 +30,10 @@ const job = (name) => {
 };
 
 test('game_sdk_repo: both triggers default to the upstream repository, and the plan allows the same owners as the Plugin SDK', () => {
-  for (const s of [call, dispatch]) assert.match(s, /game_sdk_repo:\n(?:.*\n)*?\s+default: 'AlienXAXS\/StarRupture-Game-SDK'/);
-  assert.match(job('plugin-plan'), /\$env:GAME_SDK_REPO -notmatch '\^\(msantoro12\|AlienXAXS\)\/StarRupture-Game-SDK\$'/);
+  for (const s of [call, dispatch]) assert.match(s, /game_sdk_repo:\n(?:.*\n)*?\s+default: 'StarRupture-ModLoader\/StarRupture-Game-SDK'/);
+  assert.match(job('plugin-plan'), /\$env:GAME_SDK_REPO -notmatch '\^\(msantoro12\|StarRupture-ModLoader\)\/StarRupture-Game-SDK\$'/);
   assert.match(wf, /repository: \$\{\{ inputs\.game_sdk_repo \}\}\n\s+ref: \$\{\{ inputs\.game_sdk_ref \}\}/);
-  assert.ok(!/Get-Source 'AlienXAXS\/StarRupture-Game-SDK'/.test(wf), 'every later checkout reads the repository plugin.json records');
+  assert.ok(!/Get-Source 'StarRupture-ModLoader\/StarRupture-Game-SDK'/.test(wf), 'every later checkout reads the repository plugin.json records');
   assert.match(wf, /gameSdkRepo = \$env:GAME_SDK_REPO/);
   for (const name of ['plugin-plan', 'plugins']) assert.equal(job(name).match(/^\s+GAME_SDK_REPO: /gm)?.length, 1, `${name}: GAME_SDK_REPO set once`);
 });
@@ -244,7 +244,7 @@ test('map step: plugins that report another name than their repo (Waila, AxRuptu
   copyFileSync(join(here, 'plugin-owners.json'), join(dir, 'tool', 'ci', 'plugin-owners.json'));
   writeFileSync(join(dir, 'res', 'scanner.json'), '{}');
   for (const n of ['Waila', 'AxRuptureTimer', 'BetterCheats', 'MiniMap']) writeFileSync(join(dir, 'res', `plugin-${n}.json`), JSON.stringify({ plugin: { name: n } }));
-  const plugins = ['WAILA', 'RuptureTimer', 'BetterCheats'].map((n) => `AlienXAXS/StarRupture-Plugin-${n}@main`).join(' ')
+  const plugins = ['WAILA', 'RuptureTimer', 'BetterCheats'].map((n) => `StarRupture-ModLoader/StarRupture-Plugin-${n}@main`).join(' ')
     + ' LetMeInside/StarRupture-Plugin-MiniMap@latest-release';
   const r = spawnSync(process.execPath, ['-e', script, '1'], { cwd: dir, env: { ...process.env, PLUGINS: plugins, LOADER_REF: 'v1' }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -551,7 +551,7 @@ const okNeeds = () => ({
   'feed-gate': { result: 'success', outputs: { state: 'PASS', reason: '' } },
   check: { result: 'success', outputs: {} },
 });
-const okInputs = () => ({ publish: true, test_autopilot: false, branch: 'public', loader_repo: 'AlienXAXS/StarRupture-ModLoader', map_mode: true });
+const okInputs = () => ({ publish: true, test_autopilot: false, branch: 'public', loader_repo: 'StarRupture-ModLoader/StarRupture-ModLoader', map_mode: true });
 // The `with:` and `secrets:` maps of a call job, as written (values are the raw expressions).
 const mapOf = (j, key) => {
   const at = j.indexOf(`\n    ${key}:\n`);
@@ -1680,9 +1680,9 @@ const planRun = ({ plugins, names = PLAN_NAMES, latest = 'v1.4.0', pinDigest = P
     `function git { $a = @($args | ForEach-Object { $_ }); $global:LASTEXITCODE = 0; if (${isPrivate ? '$true' : '$false'} -and $a[1] -like '*GoodStuffSoftware*' -and $env:GIT_CONFIG_VALUE_0 -cne 'AUTHORIZATION: basic ${Buffer.from(`x-access-token:${acceptToken}`).toString('base64')}') { $global:LASTEXITCODE = 128; return }; if ($a -ccontains 'refs/heads/*') { ${LISTING.map(([sha, ref]) => `"${sha}\`t${ref}"`).join('; ')} } else { ("a" * 40) + [char]9 + $a[2] } }`,
     `$env:GITHUB_OUTPUT = '${out}'`,
     readToken ? `$env:SR_READ_TOKEN_GOODSTUFFSOFTWARE = '${readToken}'` : 'Remove-Item Env:SR_READ_TOKEN_GOODSTUFFSOFTWARE -ErrorAction SilentlyContinue',
-    "$env:GH_TOKEN = 'x'; $env:PLUGIN_SDK_REPO = 'AlienXAXS/StarRupture-Plugin-SDK'; $env:GAME_SDK_REPO = 'AlienXAXS/StarRupture-Game-SDK'",
+    "$env:GH_TOKEN = 'x'; $env:PLUGIN_SDK_REPO = 'StarRupture-ModLoader/StarRupture-Plugin-SDK'; $env:GAME_SDK_REPO = 'StarRupture-ModLoader/StarRupture-Game-SDK'",
     `$env:PLUGIN_SDK_REF = '${pluginSdkRef}'; $env:GAME_SDK_REF = '${gameSdkRef}'`,
-    `$env:LOADER_REPO = 'AlienXAXS/StarRupture-ModLoader'; $env:LOADER_REF = '${loaderRef}'`,
+    `$env:LOADER_REPO = 'StarRupture-ModLoader/StarRupture-ModLoader'; $env:LOADER_REF = '${loaderRef}'`,
     "$env:EXCLUDE = ''; $env:TEST_AUTOPILOT = 'false'; $env:PUBLISH = 'false'; $env:MAP_MODE = 'true'",
     `$env:PLUGINS = '${plugins}'`,
     `Set-Location '${dir}'`,
@@ -1701,11 +1701,11 @@ const planRun = ({ plugins, names = PLAN_NAMES, latest = 'v1.4.0', pinDigest = P
   const outputs = Object.fromEntries(read(out).split(/\r?\n/).filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
   return { r, text: `${r.stdout}\n${r.stderr}`, outputs, matrix: outputs.matrix ? JSON.parse(outputs.matrix) : null, uris: read(uris).split(/\r?\n/).filter(Boolean), leftInEnv: read(left).trim() };
 };
-const PLAN_PLUGINS = `${MINIMAP_REPO}@latest-release AlienXAXS/StarRupture-Plugin-WAILA@latest-release`;
+const PLAN_PLUGINS = `${MINIMAP_REPO}@latest-release StarRupture-ModLoader/StarRupture-Plugin-WAILA@latest-release`;
 const planEntry = (p, name) => p.matrix.find((e) => e.name === name);
 
 test('plan: a commit id is built only when a branch or tag of the named repository reaches it', { skip: !powershell }, () => {
-  const waila = (sha) => `AlienXAXS/StarRupture-Plugin-WAILA@${sha}`;
+  const waila = (sha) => `StarRupture-ModLoader/StarRupture-Plugin-WAILA@${sha}`;
   for (const [sha, compare] of [[DEV_TIP, {}], [TAG_COMMIT, {}], [ANCESTOR, { [ANCESTOR]: { [DEV_TIP]: 'ahead' } }], [ANCESTOR, { [ANCESTOR]: { [TAG_COMMIT]: 'identical' } }]]) {
     const p = planRun({ plugins: waila(sha), compare });
     assert.equal(p.r.status, 0, p.text);
@@ -1715,7 +1715,7 @@ test('plan: a commit id is built only when a branch or tag of the named reposito
   // A fork's or a pull request's commit: the compare API answers for it too, but no tip has it in its history.
   const p = planRun({ plugins: waila(FOREIGN), compare: { [FOREIGN]: { [MAIN_TIP]: 'behind', [DEV_TIP]: 'error' } } });
   assert.notEqual(p.r.status, 0);
-  assert.ok(p.text.replace(/\s+/g, '').includes('isinnobranchortagofAlienXAXS/StarRupture-Plugin-WAILA'), p.text);
+  assert.ok(p.text.replace(/\s+/g, '').includes('isinnobranchortagofStarRupture-ModLoader/StarRupture-Plugin-WAILA'), p.text);
   assert.equal(p.matrix, null, 'no plan at all');
   const compared = p.uris.map((u) => /\.\.\.([0-9a-f]{40})/.exec(u)?.[1]);
   assert.deepEqual([...compared].sort(), [MAIN_TIP, DEV_TIP, TAG_COMMIT], 'every tip, the tag as its commit');
@@ -1723,7 +1723,7 @@ test('plan: a commit id is built only when a branch or tag of the named reposito
 });
 
 test('plan: loader_ref, plugin_sdk_ref and game_sdk_ref name a branch, a tag or a commit their repository itself holds', { skip: !powershell }, () => {
-  const plugins = 'AlienXAXS/StarRupture-Plugin-WAILA@main';
+  const plugins = 'StarRupture-ModLoader/StarRupture-Plugin-WAILA@main';
   const reach = { [ANCESTOR]: { [MAIN_TIP]: 'ahead' } };
   for (const ref of ['main', 'dev', 'v1', MAIN_TIP, ANCESTOR]) {
     const p = planRun({ plugins, loaderRef: ref, pluginSdkRef: ref, gameSdkRef: ref, compare: reach });
@@ -1766,7 +1766,7 @@ test('B1 plan: a plugin of another author is the reviewed release (tag and diges
   // The plugins of the trusted owners still follow their latest release.
   const w = planEntry(p, 'WAILA');
   assert.equal(w.release, 'v2.0.0');
-  assert.ok(p.uris.includes('https://api.github.com/repos/AlienXAXS/StarRupture-Plugin-WAILA/releases/latest'));
+  assert.ok(p.uris.includes('https://api.github.com/repos/StarRupture-ModLoader/StarRupture-Plugin-WAILA/releases/latest'));
   assert.ok(!p.uris.some((u) => /WAILA\/releases\/tags\//.test(u)));
 });
 
@@ -1840,10 +1840,21 @@ test('plan: a repository of GoodStuffSoftware that is not listed is refused, as 
   }
 });
 
+test('plan: the loader organisation and the old account are each allowed only for the repositories plugin-owners.json lists', { skip: !powershell }, () => {
+  const ok = planRun({ plugins: 'AlienXAXS/StarRupture-Plugin-BetterMap@main' });
+  assert.equal(ok.r.status, 0, ok.text);
+  assert.equal(planEntry(ok, 'BetterMap').source, 'build');
+  for (const entry of ['StarRupture-ModLoader/StarRupture-Plugin-GoToItem@main', 'StarRupture-ModLoader/StarRupture-Plugin-GoToItem@latest-release', 'AlienXAXS/StarRupture-Plugin-WAILA@main']) {
+    const p = planRun({ plugins: entry });
+    assert.notEqual(p.r.status, 0, entry);
+    assert.match(p.text.replace(/\x1B\[[0-9;]*m/g, '').replace(/\s*\|\s+/g, ' ').replace(/\s+/g, ' '), /is allowed only for the repositories listed/, entry);
+  }
+});
+
 const BB_TOKEN = 'ghs_testtoken123';
 
 test('plan: a private GoodStuffSoftware plugin without the read token is not fetched, and the other plugins and the plan are unaffected', { skip: !powershell }, () => {
-  const p = planRun({ plugins: `${BB_REPO}@feat/build-anywhere AlienXAXS/StarRupture-Plugin-WAILA@main ${MINIMAP_REPO}@latest-release`, private: true });
+  const p = planRun({ plugins: `${BB_REPO}@feat/build-anywhere StarRupture-ModLoader/StarRupture-Plugin-WAILA@main ${MINIMAP_REPO}@latest-release`, private: true });
   assert.equal(p.r.status, 0, p.text);
   const b = planEntry(p, 'BestBuilder');
   assert.equal(b.sha, '', 'no commit was resolved');
@@ -1855,14 +1866,14 @@ test('plan: a private GoodStuffSoftware plugin without the read token is not fet
 });
 
 test('plan: a token that cannot read the repository degrades the same way, one plugin only', { skip: !powershell }, () => {
-  const p = planRun({ plugins: `${BB_REPO}@main AlienXAXS/StarRupture-Plugin-WAILA@main`, private: true, readToken: BB_TOKEN, acceptToken: 'another' });
+  const p = planRun({ plugins: `${BB_REPO}@main StarRupture-ModLoader/StarRupture-Plugin-WAILA@main`, private: true, readToken: BB_TOKEN, acceptToken: 'another' });
   assert.equal(p.r.status, 0, p.text);
   assert.match(planEntry(p, 'BestBuilder').error, /not fetched/);
   assert.equal(planEntry(p, 'WAILA').sha, 'a'.repeat(40));
 });
 
 test('plan: with the read token the private repository resolves, the token never leaves the step and is not shown', { skip: !powershell }, () => {
-  const p = planRun({ plugins: `${BB_REPO}@feat/build-anywhere AlienXAXS/StarRupture-Plugin-WAILA@main`, private: true, readToken: BB_TOKEN });
+  const p = planRun({ plugins: `${BB_REPO}@feat/build-anywhere StarRupture-ModLoader/StarRupture-Plugin-WAILA@main`, private: true, readToken: BB_TOKEN });
   assert.equal(p.r.status, 0, p.text);
   const b = planEntry(p, 'BestBuilder');
   assert.equal(b.sha, 'a'.repeat(40));
@@ -1930,7 +1941,7 @@ test('S1 check: the rig\'s own set is resolved and recorded before the layouts, 
   for (const f of reads) assert.ok(tool.includes(`            ${f}\n`), `the rig tool checkout lists ${f}`);
   const res = stepText(j, names[1]);
   assert.ok(res.includes('-Mode Resolve -Branch $env:BRANCH -Owner $env:MOD_OWNER'));
-  assert.ok(res.includes("MOD_OWNER: ${{ vars.MOD_OWNER || 'AlienXAXS' }}"), 'the rig\'s default owner');
+  assert.ok(res.includes("MOD_OWNER: ${{ vars.MOD_OWNER || 'StarRupture-ModLoader' }}"), 'the rig\'s default owner');
   assert.ok(!res.includes('-Tags'), 'the check resolves what the rig would resolve with no tags');
   // Each step may fail without failing the check: the facts are then unknown and nothing is declared.
   for (const n of names) assert.match(stepText(j, n), /continue-on-error: true/, n);
@@ -2028,16 +2039,16 @@ test('N2 alert: a hold that staged no candidate is not "ready"', { skip: !bash }
 // ------------------------------------------------------------ the bases are the released line
 
 const DEFAULT_PLUGINS = ['BetterCheats', 'BetterDrone', 'WAILA', 'Codex', 'Compass', 'ProductionViewer', 'RuptureTimer', 'WaveOptimiser', 'CameraControls']
-  .map((n) => `AlienXAXS/StarRupture-Plugin-${n}@main`).join(' ') + ' LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release';
+  .map((n) => `StarRupture-ModLoader/StarRupture-Plugin-${n}@main`).join(' ') + ' LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release';
 const defaultOf = (section, input) => section.match(new RegExp(`\\n {6}${input}:\\n(?: {8}description: [^\\n]*\\n)? {8}type: string\\n {8}default: '([^']*)'\\n`))?.[1];
 
 test('bases: both triggers default to AlienX main for the loader, both SDKs and the nine plugins; only the scanner overlay is the fork\'s', () => {
   for (const [name, section] of [['workflow_call', call], ['workflow_dispatch', dispatch]]) {
-    assert.equal(defaultOf(section, 'loader_repo'), 'AlienXAXS/StarRupture-ModLoader', name);
+    assert.equal(defaultOf(section, 'loader_repo'), 'StarRupture-ModLoader/StarRupture-ModLoader', name);
     assert.equal(defaultOf(section, 'loader_ref'), 'main', name);
-    assert.equal(defaultOf(section, 'plugin_sdk_repo'), 'AlienXAXS/StarRupture-Plugin-SDK', name);
+    assert.equal(defaultOf(section, 'plugin_sdk_repo'), 'StarRupture-ModLoader/StarRupture-Plugin-SDK', name);
     assert.equal(defaultOf(section, 'plugin_sdk_ref'), 'main', name);
-    assert.equal(defaultOf(section, 'game_sdk_repo'), 'AlienXAXS/StarRupture-Game-SDK', name);
+    assert.equal(defaultOf(section, 'game_sdk_repo'), 'StarRupture-ModLoader/StarRupture-Game-SDK', name);
     assert.equal(defaultOf(section, 'game_sdk_ref'), 'main', name);
     assert.equal(defaultOf(section, 'plugins'), DEFAULT_PLUGINS, name);
     // The scanner overlay, when scanner_ref asks for one: tools/AobScan only, of scanner_repo.
@@ -2068,12 +2079,12 @@ test('bases: no workflow, script or doc reads a default base from the stale gss 
   assert.equal(entries.length, 11);
   assert.deepEqual(entries.slice(9), ['LetMeInside/StarRupture-Plugin-MiniMap@latest-release', 'LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release']);
   assert.ok(!defaultOf(call, 'plugins').includes('GoodStuffSoftware/'), 'private sr-bestbuilder stays out of the defaults until it is public or the read token exists');
-  assert.equal(entries.filter((e) => /^AlienXAXS\/StarRupture-Plugin-[A-Za-z]+@main$/.test(e)).length, 9);
+  assert.equal(entries.filter((e) => /^StarRupture-ModLoader\/StarRupture-Plugin-[A-Za-z]+@main$/.test(e)).length, 9);
 });
 
 test('bases: the scanner repository is on the same allowlist as the loader, and the scanner is the only thing taken from it', () => {
   const j = job('build');
-  assert.match(j, /\$env:SCANNER_REPO -notmatch '\^\(msantoro12\|AlienXAXS\)\/StarRupture-ModLoader\$'/);
+  assert.match(j, /\$env:SCANNER_REPO -notmatch '\^\(msantoro12\|StarRupture-ModLoader\)\/StarRupture-ModLoader\$'/);
   assert.ok(j.indexOf('SCANNER_REPO -notmatch') < j.indexOf('- name: Check out the loader'), 'checked before anything is fetched');
   // The loader (patterns, SDK, header) is loader_repo@loader_ref; the scanner overlay is the other checkout, sparse.
   assert.match(j, /repository: \$\{\{ inputs\.loader_repo \}\}\n\s+ref: \$\{\{ inputs\.loader_ref \}\}\n\s+path: loader\n\s+submodules: recursive\n/);
@@ -2107,7 +2118,7 @@ test('bases: map-mode reads the header at the commit the scanner was built from,
 test('bases: auto-apply cuts the plugin fork\'s branch from the plugin repository the plan named (AlienX main), and pushes to the fork', () => {
   const j = job('auto-apply');
   // The commit must be the one plugin-plan resolved, on AlienX's repository or the fork's, and the checkout is that repository.
-  assert.ok(j.includes('(.repo == "AlienXAXS/StarRupture-Plugin-" + $n or .repo == "msantoro12/StarRupture-Plugin-" + $n)'));
+  assert.ok(j.includes('(.repo == "StarRupture-ModLoader/StarRupture-Plugin-" + $n or .repo == "msantoro12/StarRupture-Plugin-" + $n)'));
   assert.ok(j.includes('[ "${planned#* }" = "$SHA" ]'));
   assert.ok(j.includes('echo "repo=${planned% *}" >> "$GITHUB_OUTPUT"'));
   assert.match(j, /- name: Check the work item\n\s+id: item\n/);
@@ -2116,7 +2127,7 @@ test('bases: auto-apply cuts the plugin fork\'s branch from the plugin repositor
   // The push target is still the owner's fork of that plugin, over ssh, with that fork's key.
   assert.ok(j.includes('url="git@github.com:msantoro12/StarRupture-Plugin-$NAME.git"'));
   // The check job only lists a fix for the nine, from either owner's repository.
-  assert.ok(job('check').includes("$p.repo -match '^(msantoro12|AlienXAXS)/StarRupture-Plugin-(BetterCheats|BetterDrone|WAILA|Codex|Compass|ProductionViewer|RuptureTimer|WaveOptimiser|CameraControls)$'"));
+  assert.ok(job('check').includes("$p.repo -match '^(msantoro12|StarRupture-ModLoader)/StarRupture-Plugin-(BetterCheats|BetterDrone|WAILA|Codex|Compass|ProductionViewer|RuptureTimer|WaveOptimiser|CameraControls)$'"));
   // The report looks for the pushed branch on the fork, not on the repository the commit was read from.
   assert.ok(job('report').includes('$fork = "msantoro12/$($Matches[2])"'));
   assert.ok(job('report').includes('git ls-remote "https://github.com/$fork"'));
@@ -2153,13 +2164,13 @@ const tableFetch = ({ files, fail = {} }) => {
   writeFileSync(join(dir, 'run.ps1'), '﻿' + [
     "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version Latest",
     `$work = '${dir}'`,
-    `$metas = @([pscustomobject]@{ loaderRepo = 'AlienXAXS/StarRupture-ModLoader'; loaderInterface = '${LOADER_SHA}' })`,
+    `$metas = @([pscustomobject]@{ loaderRepo = 'StarRupture-ModLoader/StarRupture-ModLoader'; loaderInterface = '${LOADER_SHA}' })`,
     "$loaderTable = Join-Path $work 'loader-table.h'",
     `$files = '${JSON.stringify(files)}' | ConvertFrom-Json`,
     `$fail = '${JSON.stringify(fail)}' | ConvertFrom-Json`,
     'function Invoke-WebRequest { param($Uri, $OutFile, $TimeoutSec)',
     `  Add-Content -LiteralPath '${log}' -Value $Uri`,
-    `  $rel = $Uri -replace '^https://raw\\.githubusercontent\\.com/AlienXAXS/StarRupture-ModLoader/${LOADER_SHA}/StarRupture-ModLoader-Core/', ''`,
+    `  $rel = $Uri -replace '^https://raw\\.githubusercontent\\.com/StarRupture-ModLoader/StarRupture-ModLoader/${LOADER_SHA}/StarRupture-ModLoader-Core/', ''`,
     "  if ($rel -eq $Uri) { throw \"unexpected $Uri\" }",
     '  $code = if ($fail.PSObject.Properties[$rel]) { [int]$fail.$rel } elseif ($files.PSObject.Properties[$rel]) { 200 } else { 404 }',
     '  if ($code -eq 200) { Set-Content -LiteralPath $OutFile -Value $files.$rel -NoNewline; return }',
@@ -2356,7 +2367,7 @@ const keyPlan = (env = {}) => {
   const script = nodeScriptOf(job('key-sources-plan'), 'Check the key source list');
   const r = spawnSync(process.execPath, ['-e', script], {
     cwd: dir, encoding: 'utf8', windowsHide: true,
-    env: { ...process.env, KEY_SOURCES: defaultOf(call, 'key_sources'), KEY_SDK_REPO: KEY_SDK.repo, KEY_SDK_REF: KEY_SDK.ref, GAME_SDK_REPO: 'AlienXAXS/StarRupture-Game-SDK', LOADER_REPO: 'msantoro12/StarRupture-ModLoader', ...env },
+    env: { ...process.env, KEY_SOURCES: defaultOf(call, 'key_sources'), KEY_SDK_REPO: KEY_SDK.repo, KEY_SDK_REF: KEY_SDK.ref, GAME_SDK_REPO: 'StarRupture-ModLoader/StarRupture-Game-SDK', LOADER_REPO: 'msantoro12/StarRupture-ModLoader', ...env },
   });
   const file = join(dir, 'key-sources-unresolved.json');
   return { r, dir, entries: r.status === 0 ? JSON.parse(readFileSync(file, 'utf8')) : null };
@@ -2382,7 +2393,7 @@ test('key sources: the default list is accepted, MiniMap gets its key-scan recip
 
 test('key sources: only msantoro12 plugin repositories, branch names, and a commit pin unless it is one of the nine on the work branch', () => {
   const refused = [
-    ['AlienXAXS/StarRupture-Plugin-BetterCheats@gss/plugin-work', /is not msantoro12\/StarRupture-Plugin-/],
+    ['StarRupture-ModLoader/StarRupture-Plugin-BetterCheats@gss/plugin-work', /is not msantoro12\/StarRupture-Plugin-/],
     ['LetMeInside/StarRupture-Plugin-MiniMap@latest-release', /is not msantoro12\/StarRupture-Plugin-/],
     [`LetMeInside/StarRupture-Plugin-PersistentIdFix@main:${PIDFIX_PIN}`, /is not msantoro12\/StarRupture-Plugin-/],
     ['msantoro12/StarRupture-Plugin-PersistentIdFix@main', /has no commit pin/],
@@ -2662,7 +2673,7 @@ test('key sources: the scans builder adds the sources after the released scans, 
     { name: 'Compass', tag: tag('Compass', 'gss/plugin-work'), status: 'ok', layout: 'failed: gen failed' },
     { name: '../evil', tag: 'x', status: 'ok', layout: 'ok' },
   ] });
-  const r = spawnSync(process.execPath, ['-e', script, '129402'], { cwd: dir, env: { ...process.env, PLUGINS: 'AlienXAXS/StarRupture-Plugin-WAILA@main', LOADER_REF: 'v1' }, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync(process.execPath, ['-e', script, '129402'], { cwd: dir, env: { ...process.env, PLUGINS: 'StarRupture-ModLoader/StarRupture-Plugin-WAILA@main', LOADER_REF: 'v1' }, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
   const scans = JSON.parse(readFileSync(join(dir, 'scans.json'), 'utf8')).scans;
   assert.deepEqual(scans.map((s) => [s.owner, s.tracked, s.tag, s.rank, s.file]), [
@@ -2688,7 +2699,7 @@ test('key sources: the scans builder adds the sources after the released scans, 
   ]);
   // Without the file nothing changes: the scans are the released ones.
   rmSync(join(dir, 'res', 'keysrc.json'));
-  assert.equal(spawnSync(process.execPath, ['-e', script, '129402'], { cwd: dir, env: { ...process.env, PLUGINS: 'AlienXAXS/StarRupture-Plugin-WAILA@main', LOADER_REF: 'v1' }, encoding: 'utf8', windowsHide: true }).status, 0);
+  assert.equal(spawnSync(process.execPath, ['-e', script, '129402'], { cwd: dir, env: { ...process.env, PLUGINS: 'StarRupture-ModLoader/StarRupture-Plugin-WAILA@main', LOADER_REF: 'v1' }, encoding: 'utf8', windowsHide: true }).status, 0);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'scans.json'), 'utf8')).scans.map((s) => s.owner), ['ModLoader', 'Waila']);
 });
 
@@ -3098,7 +3109,7 @@ const feedPlanRun = ({ cl, withFeed = true, tag = 'v9.9.9', header = null, ref =
   chmodSync(join(bin, 'gh'), 0o755);
   const out = join(dir, 'out.txt');
   writeFileSync(out, '');
-  const r = spawnSync(bash, ['-c', runOf(job('feed-plan'), 'Plan the feed-path rig')], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, FAKE_DIR: dir, FAKE_REF_SHA: refSha, GITHUB_OUTPUT: out, MOD_OWNER: 'AlienXAXS', SEQ: '1761900000', RIG_TAGS: '', FEED_LOADER_REF: ref, PUBLISH: publish, OTHER_BRANCH: otherBranch, PATH: bin + delimiter + process.env.PATH } });
+  const r = spawnSync(bash, ['-c', runOf(job('feed-plan'), 'Plan the feed-path rig')], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, FAKE_DIR: dir, FAKE_REF_SHA: refSha, GITHUB_OUTPUT: out, MOD_OWNER: 'StarRupture-ModLoader', SEQ: '1761900000', RIG_TAGS: '', FEED_LOADER_REF: ref, PUBLISH: publish, OTHER_BRANCH: otherBranch, PATH: bin + delimiter + process.env.PATH } });
   const o = Object.fromEntries(readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
   const calls = existsSync(join(dir, 'calls.log')) ? readFileSync(join(dir, 'calls.log'), 'utf8') : '';
   rmSync(dir, { recursive: true, force: true });
@@ -3124,7 +3135,7 @@ test('feed gate: the plan fails on a missing feed or a feed without the CL, and 
   assert.equal(added.status, 0, added.stderr);
   assert.equal(added.state, 'RUN');
   assert.match(added.reason, /adds 3 and changes 0 rows for CL-130001 compared with the compiled map of v9\.9\.9: adds build; adds field ATest::Native; adds function Test::MapOnly/);
-  assert.equal(added.owner, 'AlienXAXS');
+  assert.equal(added.owner, 'StarRupture-ModLoader');
   assert.equal(added.tag, 'v9.9.9');
   assert.equal(added.cl, '130001');
   assert.equal(added.seq, '1761900000');
@@ -3147,7 +3158,7 @@ test('feed gate: a proof run builds a branch of the owner fork; publish on, a ba
   assert.equal(ok.sha, 'b'.repeat(40));
   assert.match(ok.calls, /repos\/msantoro12\/StarRupture-ModLoader\/git\/ref\/heads\/strip-rows/);
   assert.match(ok.calls, new RegExp('repos/msantoro12/StarRupture-ModLoader/contents/.*ref=' + 'b'.repeat(40)));
-  assert.ok(!/AlienXAXS/.test(ok.calls), 'nothing of the upstream repository is read');
+  assert.ok(!/repos\/StarRupture-ModLoader\//.test(ok.calls), 'nothing of the upstream repository is read');
   assert.match(ok.reason, /compiled map of the branch strip-rows \(ref-bbbbbbbbbbbb\)/);
   // No ref: the Latest release, as before.
   assert.ok(!/git\/ref/.test(feedPlanRun({ cl: 130001 }).calls));
@@ -3391,7 +3402,7 @@ test('first_publish: a dispatch input only; sr-watch and calls cannot set it; th
   const mark = (inputs, workflow_ref = 'msantoro12/starrupture-ci/.github/workflows/sr-client-check.yml@refs/heads/main') =>
     evalExpr(expr, { needs: {}, inputs: { first_publish: true, branch: 'public', map_mode: true, publish: true, proof_run: false, test_autopilot: false, loader_repo: 'msantoro12/StarRupture-ModLoader', loader_ref: 'auto/update-129402-55-1', ...inputs }, github: { workflow_ref } });
   assert.equal(mark({}), true);
-  for (const off of [{ first_publish: false }, { first_publish: null }, { branch: 'public_test_branch' }, { map_mode: false }, { publish: false }, { proof_run: true }, { test_autopilot: true }, { loader_repo: 'AlienXAXS/StarRupture-ModLoader' }, { loader_ref: 'main' }, { loader_ref: '' }]) assert.equal(mark(off), false, JSON.stringify(off));
+  for (const off of [{ first_publish: false }, { first_publish: null }, { branch: 'public_test_branch' }, { map_mode: false }, { publish: false }, { proof_run: true }, { test_autopilot: true }, { loader_repo: 'StarRupture-ModLoader/StarRupture-ModLoader' }, { loader_ref: 'main' }, { loader_ref: '' }]) assert.equal(mark(off), false, JSON.stringify(off));
   assert.equal(mark({}, SR_WATCH_REF), false, 'a run called from sr-watch is never a first publish');
 });
 
@@ -3402,14 +3413,14 @@ test('first_publish: map-mode and push-loader judge the base again, and a first_
   const run = (script, env = {}) => sh(script, tmpdir(), { FIRST_PUBLISH: 'true', LOADER_REPO: 'msantoro12/StarRupture-ModLoader', PUSH_REPO: 'msantoro12/StarRupture-ModLoader', LOADER_REF: 'auto/update-129402-55-1', ...env });
   assert.equal(run(script).status, 0);
   assert.equal(run(script, { FIRST_PUBLISH: 'false' }).status, 2, 'the mark did not come out true');
-  assert.equal(run(script, { LOADER_REPO: 'AlienXAXS/StarRupture-ModLoader' }).status, 2);
+  assert.equal(run(script, { LOADER_REPO: 'StarRupture-ModLoader/StarRupture-ModLoader' }).status, 2);
   for (const ref of ['main', 'auto/update-1-2', 'auto/update-1-2-3\nmain', 'auto/update-1-2-3\n::warning::x']) assert.equal(run(script, { LOADER_REF: ref }).status, 2, JSON.stringify(ref));
   const push = job('push-loader');
   const pushScript = runOf(push, 'Check the first-publish base');
   assert.match(step(push, 'Check the first-publish base'), /\n {8}if: \$\{\{ needs\.map-mode\.outputs\.first_publish == 'true' \}\}\n/);
   assert.ok(push.indexOf('- name: Check the first-publish base') < push.indexOf('- name: Check the deploy key'), 'before the deploy key is read');
   assert.equal(run(pushScript).status, 0);
-  assert.equal(run(pushScript, { LOADER_REPO: 'AlienXAXS/StarRupture-ModLoader' }).status, 2);
+  assert.equal(run(pushScript, { LOADER_REPO: 'StarRupture-ModLoader/StarRupture-ModLoader' }).status, 2);
   assert.equal(run(pushScript, { LOADER_REF: 'auto/update-1-2-3\nmain' }).status, 2);
 });
 
@@ -3461,7 +3472,7 @@ test('first_publish: the plugin-plan step refuses what is not a first publish, a
     assert.equal(r.status, 2, JSON.stringify(env));
     assert.match(r.stdout, /first_publish needs branch public, map_mode and publish on, proof_run and test_autopilot off/);
   }
-  assert.equal(run({ LOADER_REPO: 'AlienXAXS/StarRupture-ModLoader' }).status, 2, 'only the fork');
+  assert.equal(run({ LOADER_REPO: 'StarRupture-ModLoader/StarRupture-ModLoader' }).status, 2, 'only the fork');
   // The whole value must match: a newline cannot carry a second line past the pattern, and nothing is echoed back.
   for (const ref of ['main', 'auto/update-129402', 'auto/update-129402-55-1-x', 'feat/x', 'main\nauto/update-1-2-3', 'auto/update-1-2-3\n::warning::x', 'auto/update-1-2-3\n']) {
     const r = run({ LOADER_REF: ref });

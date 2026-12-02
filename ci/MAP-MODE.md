@@ -20,7 +20,7 @@ is a target only: `auto/update-<CL>` is cut from the exact AlienX commit the run
 The scanner is compiled against the loader's sources, so the two have to match. A loader ref
 carries the scanner that matches it, which is why that is the default: a copy kept on another
 branch goes stale as soon as the loader's scanner changes, and the build breaks. Give
-`scanner_ref` (and `scanner_repo`, msantoro12 or AlienXAXS) only when the loader ref has no
+`scanner_ref` (and `scanner_repo`, msantoro12 or StarRupture-ModLoader) only when the loader ref has no
 `tools/AobScan`, or its copy lacks something this pipeline needs; pick a commit that builds
 against that loader. Both checks take the same two inputs. A live server publish refuses any
 `scanner_ref`.
@@ -95,7 +95,7 @@ The client rig is a required gate on the unattended path (owner: version updates
 verified and deployed with the GitHub rig). After `candidate-loader`, the jobs `rig-branch`
 and `rig-other` call `sr-client-rig.yml` with the candidate (`candidate_run_id` = this run,
 `candidate_artifact` and `expect` from `candidate-loader`), the default plugin set (the
-Latest releases of the nine plugins of msantoro12 and AlienXAXS, and the reviewed releases of
+Latest releases of the nine plugins of msantoro12 and StarRupture-ModLoader, and the reviewed releases of
 MiniMap and PersistentIdFix) and both Steam secrets by name. They run
 one after the other, `rig-other` after `rig-branch` whatever its result, because the rig's
 concurrency group keeps one pending run. `rig-branch` runs on the Steam branch the check is
@@ -147,7 +147,7 @@ Policy (owner), in plain words:
   (GoodStuffSoftware is trusted only for the repositories listed there, now `sr-bestbuilder`, reported as BestBuilder; it is not in the default `plugins` while it is private without the read token, and adding `GoodStuffSoftware/sr-bestbuilder@<branch>` to both `plugins` defaults of `sr-client-check.yml` puts it back; its plugin may be a private
   repository, read with the optional secret `SR_READ_TOKEN_GOODSTUFFSOFTWARE`, which the callers pass by name; without it
   that plugin alone is reported BUILD-FAILED). A rig plugin whose owner is neither msantoro12 nor
-  AlienXAXS (MiniMap, PersistentIdFix) runs only at the `Pin` (tag and asset digest) in `ci/plugin-names.json`,
+  StarRupture-ModLoader (MiniMap, PersistentIdFix) runs only at the `Pin` (tag and asset digest) in `ci/plugin-names.json`,
   in the client check as well as in the rig: the check's `plugin-plan` reads the same Pin,
   resolves that tag and never builds such a plugin from source; the check never fetches or
   scans its DLL. A digest mismatch, or a missing or malformed Pin, fails the rig. A newer
@@ -164,7 +164,7 @@ Policy (owner), in plain words:
   declare nothing. A row without facts, or no `rig-plugins.json` at all, declares nothing (a
   note in the decision), so a refusal there is a loud fail.
 - Only a DLL this run built from source, from our own repositories or the nine allowed
-  AlienXAXS plugins, reaches `sr-aobscan --plugin` (`ci/scan-gate.ps1`); any other plugin
+  StarRupture-ModLoader plugins, reaches `sr-aobscan --plugin` (`ci/scan-gate.ps1`); any other plugin
   is `NOT-SCANNED`. What is gated, what coverage that costs and how to refresh `Pin.Facts`
   after a pin change: `.github/sr-pipeline/README.md`, "The scan gate". Facts apply only
   while `Facts.Digest` equals `Pin.Digest`. They store `Migrated`, so decide takes the refusal
@@ -709,7 +709,7 @@ and the history entry records it. `vmap-sign.mjs verify --expect-seq <n>` refuse
 a signed feed that carries another seq, so a plan and a feed that disagree stop the run.
 
 The feed format, the key slots (`k1` is the TEST key, `k2` the release key) and what the
-loader checks are in the loader repository's [VersionMap.md](https://github.com/AlienXAXS/StarRupture-ModLoader/blob/main/VersionMap.md#the-feed).
+loader checks are in the loader repository's [VersionMap.md](https://github.com/StarRupture-ModLoader/StarRupture-ModLoader/blob/main/VersionMap.md#the-feed).
 `PUBLIC_KEYS` in `vmap-sign.mjs` must hold the same public keys as `kK1Hex` and `kK2Hex` in the
 loader's `version_feed.cpp`. The private half of k1 is the repo secret `VMAP_SIGN_KEY_TEST` (also Bitwarden
 `vmap-sign-test-k1`). The private half of k2 is `VMAP_SIGN_KEY` in the `vmap-sign`
@@ -733,7 +733,7 @@ The signed feed's home is this repository's `vmap-feed` release, as the asset
 - The first publish needs a manual run with `first_publish` set; until then every scheduled
   run fails with "No release carries a feed". The loader repository's `vmap-publish.yml`
   schedule is disabled until then, and it is re-enabled with
-  `gh workflow enable vmap-publish.yml --repo AlienXAXS/StarRupture-ModLoader` once that
+  `gh workflow enable vmap-publish.yml --repo StarRupture-ModLoader/StarRupture-ModLoader` once that
   first publish is verified.
 - The loader repository holds no signing secrets; only the signed file moves.
 - The feed sits on Latest because the loader's `prune_releases.yml` deletes the other
@@ -1176,7 +1176,7 @@ stays: one release per CL (`maxReleasesPerClPerRepo`), the attempts limit (`maxA
 
 - **Covered.** A run that can publish is held when the released loader's header or the published version object
   map already holds the CL or the Steam build. "The released loader" means what the loader's main holds: the header
-  is read at `loader_ref` (default AlienXAXS `main`), at the commit the run scanned, not at a release tag. Rows
+  is read at `loader_ref` (default StarRupture-ModLoader `main`), at the commit the run scanned, not at a release tag. Rows
   merged into main ahead of the feed publish hold that CL's publish too (G3 already held the header's built CL).
 - **A publish has to change what is served.** The candidate is compared with the published file
   (`decide.mjs identity`): no new build line, no new or changed row and none dropped means HOLD with that
