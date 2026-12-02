@@ -23,7 +23,7 @@ on:
         type: string
         default: 'main'
       loader_repo:
-        description: 'ModLoader repository, owner/name (blank: the default owner; only msantoro12 or StarRupture-ModLoader StarRupture-ModLoader)'
+        description: 'ModLoader repository, owner/name (blank: the default owner; only msantoro12/StarRupture-ModLoader or StarRupture-ModLoader/StarRupture-ModLoader)'
         type: string
         default: ''
       plugin_sdk_branch:
