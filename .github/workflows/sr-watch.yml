@@ -475,7 +475,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      LOADER_REPO: AlienXAXS/StarRupture-ModLoader
+      LOADER_REPO: StarRupture-ModLoader/StarRupture-ModLoader
     steps:
       - name: Check out main
         uses: actions/checkout@v7.0.1

@@ -48,7 +48,7 @@ export const MOD_INDEX_MAX_BYTES = 256 * 1024;
 export class ModIndexError extends Error {}
 const need = (cond, msg) => { if (!cond) throw new ModIndexError(msg); };
 
-export const LOADER_REPO = 'AlienXAXS/StarRupture-ModLoader';
+export const LOADER_REPO = 'StarRupture-ModLoader/StarRupture-ModLoader';
 // Exact names. Another branch under release/ is a work branch and does not count.
 export const SIGNING_BRANCH = /^(main|release\/next|release\/[0-9]+\.[0-9]+\.[0-9]+)$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;

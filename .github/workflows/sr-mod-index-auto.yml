@@ -1,6 +1,6 @@
 name: SR mod index auto
 
-# Notices when the loader's mod index (mod-index/index.json on the loader repository's main, AlienXAXS/StarRupture-ModLoader)
+# Notices when the loader's mod index (mod-index/index.json on the loader repository's main, StarRupture-ModLoader/StarRupture-ModLoader)
 # differs from the one the live vmap-feed release carries, and says so in the job summary. It starts the live signed
 # publish (sr-mod-index.yml, live=true, loader_ref the exact commit it read) only when the repository variable
 # MOD_INDEX_AUTO_PUBLISH is the string `true`. It ships OFF: with the variable unset, or anything but `true`, it only reports
@@ -50,7 +50,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      LOADER_REPO: AlienXAXS/StarRupture-ModLoader
+      LOADER_REPO: StarRupture-ModLoader/StarRupture-ModLoader
     steps:
       - name: Check out the tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
