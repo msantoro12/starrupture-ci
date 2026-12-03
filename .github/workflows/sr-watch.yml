@@ -61,9 +61,14 @@ on:
         type: string
         default: ''
 
+# One run at a time, shared with sr-layout-refresh.yml. queue: max keeps every waiting run, in the order it started
+# waiting, so a hand-started run is not replaced by the next poll or by a later hand run. Without it a group holds one
+# waiting run and a newer one cancels it. Every workflow in this group has to say it. Waiting scheduled polls do not
+# repeat each other: see the poll job's first step.
 concurrency:
   group: sr-watch
   cancel-in-progress: false
+  queue: max
 
 permissions: {}
 
@@ -76,17 +81,36 @@ jobs:
       contents: write        # baseline commit to main, game-update/* branches
       pull-requests: write   # open and update the update PR, create its label
       issues: write          # the stale-PR alert issue and its label
-      actions: write         # cancel the planner data extract runs (the last step)
+      actions: write         # read the waiting polls (the first step), cancel the planner data extract runs (the last)
     outputs:
       changed: ${{ steps.poll.outputs.changed }}
       client_matrix: ${{ steps.poll.outputs.client_matrix }}
       server_matrix: ${{ steps.poll.outputs.server_matrix }}
       pr: ${{ steps.pr.outputs.number }}
       skip: ${{ steps.pr.outputs.skip }}
+      gave_way: ${{ steps.queue.outputs.newer }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      # Polls that waited behind a long run would all do the same work in turn. A scheduled one leaves it to a newer
+      # scheduled run that is already waiting: it does not poll, so nothing below it runs. A hand-started run never
+      # gives way, the support bot's half-hourly start included (it starts nothing while a run is going or waiting).
+      # If the runs cannot be read it polls as usual.
+      - name: Give way to a newer scheduled poll
+        id: queue
+        if: github.event_name == 'schedule'
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          newer="$(gh api "repos/$GH_REPO/actions/workflows/sr-watch.yml/runs?event=schedule&per_page=100" \
+            --jq '[.workflow_runs[] | select(.run_number > (env.RUN_NUMBER | tonumber) and .status != "completed")][0].html_url // empty')" \
+            || { echo "::warning::Could not read the waiting runs, so this one polls."; newer=""; }
+          if [ -n "$newer" ]; then
+            echo "::notice title=Poll left to a newer run::a newer scheduled run polls instead: $newer"
+            echo "newer=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out main
         uses: actions/checkout@v7.0.1
         with:
@@ -135,6 +159,7 @@ jobs:
 
       - name: Poll Steam
         id: poll
+        if: steps.queue.outputs.newer != 'true'
         env:
           # A supersede or a retry runs the check on the public build Steam lists now, as a forced run does.
           FORCE: ${{ inputs.force == true || inputs.supersede != '' || inputs.retry_cl != '' }}
@@ -569,7 +594,7 @@ jobs:
   planner-extract:
     name: planner data extract
     needs: [poll, client-check]
-    if: ${{ !cancelled() && needs.poll.result == 'success' && inputs.rehearsal != true }}
+    if: ${{ !cancelled() && needs.poll.result == 'success' && needs.poll.outputs.gave_way != 'true' && inputs.rehearsal != true }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
