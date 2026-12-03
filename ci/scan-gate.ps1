@@ -3,7 +3,7 @@
 # A downloaded DLL never may, whoever published it. No input, variable or list entry adds to these.
 # sr-client-check.yml dot-sources this before every scanner call, and before a plugin is fetched.
 # Both checks also use it on a ref that names code compiled here (Assert-OwnRef, below).
-$ScanOwnRepos = '^(msantoro12/StarRupture-Plugin-[A-Za-z0-9_-]+|GoodStuffSoftware/sr-bestbuilder)$'
+$ScanOwnRepos = '^(msantoro12/StarRupture-Plugin-[A-Za-z0-9_-]+|StarRupture-ModLoader/(sr-bestbuilder|sr-perftuner))$'
 $ScanThirdPartySource = '^StarRupture-ModLoader/StarRupture-Plugin-(BetterCheats|BetterDrone|WAILA|Codex|Compass|ProductionViewer|RuptureTimer|WaveOptimiser|CameraControls)$'
 
 # $null when a plugin from this source and repository may be built and scanned, else the reason.
