@@ -28,6 +28,7 @@ state/steam.json                      recorded build ids (baseline, on main)
 | `sr-client-rig.yml` | manual; called by another workflow in this repository | Launches the real game client on a hosted Windows runner under the real Steam client and judges the loader's log with `ci/verdict.ps1 -Client`: do the mods load. No schedule, no pull request trigger. See "Client test rig". |
 | `sr-data-extract.yml` | dispatched by `sr-watch.yml` (or by hand); called by another workflow in this repository; build-only on a pull request | Makes the planner site's data for one build. Not part of the update chain. See "Starting the planner data extract". |
 | `sr-symbol-lookup.yml` | manual only (`branch`, `symbol`, optional `bytes`) | Lists every overload of a function in one build's PDB, with its address and leading bytes. Nothing calls it and nothing waits for it. See "Looking up a function in a build's PDB". |
+| `sr-private-check.yml` | manual only, on `main` (`plugin`, `ref`, `branch`) | Builds one private plugin from a branch and scans it against the game client. See "Checking a private plugin". |
 
 Merging the update PR into main means the update is handled: it advances `state/steam.json`, so the watcher stops reporting that build.
 
@@ -153,7 +154,7 @@ A plugin is one entry in the `plugins` input of `sr-client-check.yml` (the `work
 | `@ref` | the plugin built from source at a ref | `owner/StarRupture-Plugin-Name@ref`, space-separated | owner `msantoro12` for any `StarRupture-Plugin-*` repository; `StarRupture-ModLoader` or `AlienXAXS` only for the repositories `ci/plugin-owners.json` lists for each; `ref` is a branch, a tag or a full 40-character commit (resolved to its commit before any plugin code runs) |
 | `@latest-release` | the repository's latest GitHub release, as players get it | `owner/StarRupture-Plugin-Name@latest-release` | owner `msantoro12`, `StarRupture-ModLoader`, `AlienXAXS` (each as above) or `LetMeInside` |
 
-Best Builder (`StarRupture-ModLoader/sr-bestbuilder`) and Perf Tuner (`StarRupture-ModLoader/sr-perftuner`) are private. Their entries are in `ci/plugin-owners.json`, but they are not in the defaults, and `sr-client-check.yml`, `sr-watch.yml` and `sr-layout-refresh.yml` get no secret that reads a private repository: naming one with `@<branch>` there fails the plan before anything is fetched.
+Best Builder (`StarRupture-ModLoader/sr-bestbuilder`) and Perf Tuner (`StarRupture-ModLoader/sr-perftuner`) are private. Their entries are in `ci/plugin-owners.json`, but they are not in the defaults, and `sr-client-check.yml`, `sr-watch.yml` and `sr-layout-refresh.yml` get no secret that reads a private repository: naming one with `@<branch>` there fails the plan before anything is fetched. `sr-private-check.yml` is the one workflow that checks them (see "Checking a private plugin").
 
 A plugin in `plugins` is built on a Windows runner: the repository root has exactly one `.sln`, `Client Release|x64` builds, and exactly one DLL lands in `build\Client Release\Plugins`. The build gets `GameSDKRoot` and `PluginSDKInclude` (the Game SDK at `game_sdk_repo` / `game_sdk_ref`, default StarRupture-ModLoader `main`; the Plugin SDK at `plugin_sdk_repo` / `plugin_sdk_ref`, default StarRupture-ModLoader `main`, the released line), the loader's own `plugin_interface.h`, and `ModLoaderBuildTag` from a `version` file at the repository root (`dev` without one). A plugin that does not build fails only itself (`BUILD-FAILED`).
 
@@ -162,6 +163,18 @@ A plugin in `plugins` is built on a Windows runner: the repository root has exac
 **CI is validation only for another author's plugin.** Anything not owned by msantoro12 (MiniMap, PersistentIdFix, or a `StarRupture-ModLoader` or `AlienXAXS` plugin) is at most built and scanned, as the scan gate allows. It is never published, uploaded, tagged or released: the `plugins` job (which makes the artifact that carries a plugin DLL between jobs) does not handle it (nor any release DLL), the `check` job builds it (when the scan gate allows it) on its own runner after the Steam login is deleted, and the files go away with the runner. No workflow here creates a release, tag or Nexus upload for a plugin or writes to a plugin's repository except the auto-apply job's pushes of verified fixes to the owner's nine forks (`sr-build-all.yml` and `engine-test.yml` keep their builds only as workflow artifacts of this repository); the auto-apply job's deploy keys exist only for the nine plugin forks it names and it checks the plugin name and repository before pushing; and the result artifact holds reports (verdicts, scans, and for a failing plugin a proposed patch of its source), never a plugin binary. A fix for another author's plugin is only a patch in the report, for its author to take or leave.
 
 A scanned plugin's code runs on the runner that held the Steam login, so the same trust applies as to the scanner (`loader_ref`, or a `scanner_ref` override). Being allowed in `plugins` is not enough to be scanned: the gate below decides.
+
+### Checking a private plugin
+
+`sr-private-check.yml` builds one of the two private plugins from a branch and runs `sr-aobscan --plugin` on it against the game client of a Steam branch:
+
+```
+gh workflow run sr-private-check.yml --ref main -f plugin=sr-bestbuilder -f ref=<branch> -f branch=public
+```
+
+Start it only when no other workflow that uses the CI Steam account is going or waiting (client check, layout refresh, client rig, data extract, symbol lookup). Its scan job shares the `sr-client-rig` concurrency group, which does not cover the client check's download, and the other workflows' busy checks do not count a private check, so do not start one of them while it runs either.
+
+The result is the log: the error lines of a failed build, then the verdict, the summary and one line per pattern (green is `PASS`, `NONE` or `GAME-CALL`). This repository is public, so the scan job uploads no artifact or cache and writes no comment or issue. It reads its secrets from the environment `private-read` (deployment branch: `main` only): `SR_READ_TOKEN_STARRUPTURE_MODLOADER`, named in one step, and a copy of the two Steam secrets (see "Steam login for the client check"). The scanner, the SDKs' build files and the plugin run in a job that holds those secrets, so the loader, Plugin SDK and Game SDK are pinned to full commits in the workflow's `env:`; change them by pull request after reading what changed.
 
 ### The scan gate
 
@@ -248,6 +261,8 @@ Copied from the loader's `release.yml` and the plugins' `release.yml` build step
 | `sr-client-check` / `login-expiry` | none | reads the repo variable `STEAM_CI_LOGIN_AT` |
 | `sr-client-rig` / `rig` | `contents: read`, `actions: read`, environment `steam-client` | the one job; reads the Steam login in the install, launch and leak-gate steps only; `actions: read` is for fetching a candidate run's artifact |
 | `sr-symbol-lookup` / `lookup` | `contents: read`, environment `steam-client` | the one job; reads the Steam login in the secrets check, the install and the leak-gate steps only, and removes it before the lookup reads any game file; no write permission |
+| `sr-private-check` / `scanner` | `contents: read` | check out the pinned loader, build the scanner; no secret, no environment |
+| `sr-private-check` / `scan` | `contents: read`, environment `private-read` | the one job that fetches a private plugin; the read token in one step, the Steam login in the install step only, removed before the plugin is fetched; no write permission |
 
 The repo setting "Allow GitHub Actions to create and approve pull requests" must be on (Settings, Actions, General, or `gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true`).
 
@@ -259,9 +274,11 @@ The client check logs in with a separate Steam account that owns StarRupture, ne
 - this repo's environment `steam-client` (deployment branch: `main` only): the same two secrets
 - repo variable `STEAM_CI_LOGIN_AT`: the date of the login, for the expiry warning
 
+The environment `private-read` (for `sr-private-check.yml`) holds a second copy of the two secrets, which the script does not write. After a login or a `-Renew`, update BOTH environments, `steam-client` and `private-read`, with the same values; otherwise the private check keeps the old login.
+
 `-Renew` does the same fresh login (password and Steam Guard code again) for the account name saved in Bitwarden. When a run fails with "login expired, run steam-ci-login.ps1 -Renew", do that. The workflow has no `pull_request` trigger and the environment only serves `main`, so the login is never reachable from a pull request or another branch. In the `check` job the decoded token values and the account name are masked, account ids are cut from the steamcmd output, and steamcmd with its cache is deleted before the scanner runs. That does not isolate the scanner: it runs in the same job, whose process holds the secret in memory. So whoever can push to the loader branches it is built from (`loader_ref`, `scanner_ref`; `loader_repo` is limited to `msantoro12` or `StarRupture-ModLoader`) can reach the Steam login, as can whoever can push to `main` here. The `check` job runs only the scanner `build-scanner` made in the same run (SHA-256 checked).
 
-To revoke: delete the environment `steam-client` (and the Bitwarden secrets) and deauthorize the account's devices at store.steampowered.com/twofactor/manage.
+To revoke: delete the environment `steam-client`, the two Steam secrets in environment `private-read` (and the Bitwarden secrets) and deauthorize the account's devices at store.steampowered.com/twofactor/manage.
 
 ## Client test rig
 
