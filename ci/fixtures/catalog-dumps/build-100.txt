@@ -2,8 +2,8 @@ format	1
 kind	declared-features
 game_cl	100
 loader	1.23.2
-plugin	Best Builder	1.2.0
-feature	Best Builder	grid	on	Grid snapping
-feature	Best Builder	copy	off	Copy and paste
+plugin	Acme Widget	1.2.0
+feature	Acme Widget	zoom	on	Sample zoom
+feature	Acme Widget	mark	off	Sample marker
 plugin	WAILA	2.0.0
 feature	WAILA	tooltip	on	Block tooltip

@@ -15,7 +15,7 @@
 // off: `-` (on everywhere), `*` (off on every build) or a comma list of game CLs: digits only,
 // no leading zero ("0" alone is fine), at most 10 digits. A seq has no leading zero either.
 // Limits (the whole file is refused on any breach): plugin name 1 to 64 bytes, words of
-// [A-Za-z0-9_-] joined by single spaces ("Best Builder"; no leading, trailing or doubled
+// [A-Za-z0-9_-] joined by single spaces ("Acme Widget"; no leading, trailing or doubled
 // space); feature id [A-Za-z0-9_-]{1,64}, no spaces;
 // version [0-9A-Za-z._+-]{1,32}; title 1 to 80 UTF-8 bytes, no control characters (U+0000-U+001F, U+007F-U+009F);
 // file at most 256 KiB, 200 plugins, 2000 feature rows; a plugin or (plugin, id) twice,

@@ -20,7 +20,6 @@
       "StarRupture-Plugin-BetterMap": "BetterMap",
       "StarRupture-Plugin-BetterSaving": "BetterSaving",
       "StarRupture-Plugin-DecorationRemover": "DecorationRemover"
-    },
-    "GoodStuffSoftware": { "sr-bestbuilder": "BestBuilder" }
+    }
   }
 }

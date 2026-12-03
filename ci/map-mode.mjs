@@ -114,7 +114,7 @@ function proposalOf(row) {
 
 // ---- The observations ---------------------------------------------------------
 
-// An owner is the name a plugin reports, so it may hold single spaces ('Best Builder') but no comma, slash, tab or
+// An owner is the name a plugin reports, so it may hold single spaces ('Acme Widget') but no comma, slash, tab or
 // newline, and no leading, trailing or doubled space (the key text of version-map.mjs allows exactly that).
 // Every row of the input as { owner, rank, fpAware, tracked, ... }, normalized
 // and in a fixed order. Throws MapError on a malformed input.

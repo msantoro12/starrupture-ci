@@ -166,9 +166,6 @@ on:
       VMAP_SIGN_KEY:
         description: 'Release signing key (k2, environment vmap-sign); pass it by name. Only the publish job reads it'
         required: false
-      SR_READ_TOKEN_GOODSTUFFSOFTWARE:
-        description: 'Read-only token for the GoodStuffSoftware plugin repositories on the plugin list (fine-grained, Contents read, only those repositories); pass it by name. Without it such a plugin is reported as not fetched and the others are unaffected'
-        required: false
       SR_DEPLOYKEY_MODLOADER:
         description: 'Write deploy key of the loader fork (environment fork-push); pass it by name'
         required: false
@@ -659,8 +656,6 @@ jobs:
           PLUGINS: ${{ inputs.plugins }}
           # Authenticates the read-only releases lookup (unauthenticated calls share the runner address's limit); the job has no permissions.
           GH_TOKEN: ${{ github.token }}
-          # Optional: reads the one private repository of GoodStuffSoftware that is listed; empty when the secret is not set.
-          SR_READ_TOKEN_GOODSTUFFSOFTWARE: ${{ secrets.SR_READ_TOKEN_GOODSTUFFSOFTWARE }}
           LOADER_REPO: ${{ inputs.loader_repo }}
           LOADER_REF: ${{ inputs.loader_ref }}
           PLUGIN_SDK_REPO: ${{ inputs.plugin_sdk_repo }}
@@ -705,22 +700,7 @@ jobs:
           $review = [Collections.Generic.List[string]]::new()
           $list = [Collections.Generic.List[object]]::new()
           $api = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
-          # A restricted owner's repository may be private. SR_READ_TOKEN_GOODSTUFFSOFTWARE (optional; a fine-grained token
-          # that reads only that repository) is used for that owner's repositories alone, for git through its environment
-          # (no extra git arguments) around the one call, and never reaches a later step. Without it, or when it cannot read
-          # the repository, only that plugin is not fetched.
-          $readToken = $env:SR_READ_TOKEN_GOODSTUFFSOFTWARE
-          Remove-Item Env:SR_READ_TOKEN_GOODSTUFFSOFTWARE -ErrorAction SilentlyContinue
           $env:GIT_TERMINAL_PROMPT = '0'
-          $readBasic = if ($readToken) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$readToken")) } else { '' }
-          if ($readBasic) { Write-Host "::add-mask::$readBasic" }
-          function Set-ReadAuth([string]$repo) {
-            if ($readBasic -and $repo -like 'GoodStuffSoftware/*') {
-              $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/GoodStuffSoftware/.extraheader'; $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $readBasic"
-            }
-          }
-          function Clear-ReadAuth { Remove-Item Env:GIT_CONFIG_COUNT, Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0 -ErrorAction SilentlyContinue }
-          function Get-ApiHeaders([string]$repo) { if ($readToken -and $repo -like 'GoodStuffSoftware/*') { @{ Authorization = "Bearer $readToken"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' } } else { $api } }
           # The loader's header and both SDKs are compiled into every plugin built here, including the ones the gate
           # then lets the scanner run (the plugins and key-sources jobs wait for this one): Assert-OwnRef, ci/scan-gate.ps1.
           . ./tool/ci/scan-gate.ps1
@@ -753,13 +733,12 @@ jobs:
                 if ($pinDigest -cnotmatch '^sha256:[0-9a-f]{64}$') { throw "${repo}: the Pin digest '$pinDigest' is not sha256:<64 lower-case hex digits>" }
                 $relPath = "tags/$pinTag"
               }
-              try { $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/$relPath" -Headers (Get-ApiHeaders $repo) -TimeoutSec 60 }
+              try { $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/$relPath" -Headers $api -TimeoutSec 60 }
               catch { throw "$repo has no $(if ($pin) { "release $pinTag" } else { 'latest release' }) ($($_.Exception.Message))" }
               $tag = [string]$rel.tag_name
               if ($tag -notmatch '^[A-Za-z0-9._-]+$') { throw "$repo's latest release tag '$tag' is not a plain tag name" }
               if ($pin -and $tag -cne $pinTag) { throw "$repo's release for the Pin is tagged '$tag', not '$pinTag'" }
-              Set-ReadAuth $repo
-              try { $tagRefs = @(git ls-remote "https://github.com/$repo" "refs/tags/$tag" "refs/tags/$tag^{}") } finally { Clear-ReadAuth }
+              $tagRefs = @(git ls-remote "https://github.com/$repo" "refs/tags/$tag" "refs/tags/$tag^{}")
               if ($LASTEXITCODE -ne 0) { throw "git ls-remote $repo failed (exit $LASTEXITCODE)" }
               # An annotated tag's commit is on its peeled line.
               $line = @(@($tagRefs | Where-Object { ($_ -split '\s+')[1] -eq "refs/tags/$tag^{}" }) + @($tagRefs | Where-Object { ($_ -split '\s+')[1] -eq "refs/tags/$tag" })) | Select-Object -First 1
@@ -810,18 +789,9 @@ jobs:
           foreach ($e in @($list | Where-Object { $_.source -eq 'build' -and -not $_.sha })) {
             $isCommit = $e.ref -match '^[0-9a-f]{40}$'
             $wanted = if ($isCommit) { @('refs/heads/*', 'refs/tags/*') } else { @("refs/heads/$($e.ref)", "refs/tags/$($e.ref)", "refs/tags/$($e.ref)^{}") }
-            Set-ReadAuth $e.repo
-            try { $refs = @(git ls-remote "https://github.com/$($e.repo)" $wanted) } finally { Clear-ReadAuth }
-            if ($LASTEXITCODE -ne 0) {
-              # A restricted owner's repository can be private: when it cannot be read, that plugin alone is not fetched (the check job reports it BUILD-FAILED).
-              if ($e.repo -like 'GoodStuffSoftware/*') {
-                $e.error = "not fetched: $($e.repo) is private and SR_READ_TOKEN_GOODSTUFFSOFTWARE is not set or cannot read it"
-                Write-Host "::warning title=Plugin $($e.name)::$($e.error)"
-                continue
-              }
-              throw "git ls-remote $($e.repo) failed (exit $LASTEXITCODE)"
-            }
-            if ($isCommit) { Assert-OwnCommit $e.repo $e.ref $refs (Get-ApiHeaders $e.repo); $e.sha = $e.ref; continue }
+            $refs = @(git ls-remote "https://github.com/$($e.repo)" $wanted)
+            if ($LASTEXITCODE -ne 0) { throw "git ls-remote $($e.repo) failed (exit $LASTEXITCODE)" }
+            if ($isCommit) { Assert-OwnCommit $e.repo $e.ref $refs $api; $e.sha = $e.ref; continue }
             $hit = foreach ($want in "refs/heads/$($e.ref)", "refs/tags/$($e.ref)^{}", "refs/tags/$($e.ref)") {
               $line = $refs | Where-Object { ($_ -split '\s+')[1] -eq $want } | Select-Object -First 1
               if ($line) { ($line -split '\s+')[0]; break }
@@ -1817,19 +1787,12 @@ jobs:
           LOADER_REPO: ${{ inputs.loader_repo }}
           LOADER_REF: ${{ inputs.loader_ref }}
           GH_TOKEN: ${{ github.token }}
-          SR_READ_TOKEN_GOODSTUFFSOFTWARE: ${{ secrets.SR_READ_TOKEN_GOODSTUFFSOFTWARE }}
         run: |
           $ErrorActionPreference = 'Stop'
           # The token only reads public repositories' commit ids; the build below never sees it.
           $token = $env:GH_TOKEN
           Remove-Item Env:GH_TOKEN
-          # The optional read token of the restricted owner is used only to fetch that owner's repository, through git's
-          # environment around that one fetch; it is out of the environment before the build runs.
-          $readToken = $env:SR_READ_TOKEN_GOODSTUFFSOFTWARE
-          Remove-Item Env:SR_READ_TOKEN_GOODSTUFFSOFTWARE -ErrorAction SilentlyContinue
           $env:GIT_TERMINAL_PROMPT = '0'
-          $readBasic = if ($readToken) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$readToken")) } else { '' }
-          if ($readBasic) { Write-Host "::add-mask::$readBasic" }
           function Invoke-Native([string]$what) {
             if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" }
           }
@@ -1837,10 +1800,7 @@ jobs:
           function Get-Source([string]$repo, [string]$rev, [string]$dir) {
             git -c init.defaultBranch=main init -q $dir; Invoke-Native "git init $dir"
             git -C $dir config core.autocrlf false
-            if ($readBasic -and $repo -like 'GoodStuffSoftware/*') {
-              $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/GoodStuffSoftware/.extraheader'; $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $readBasic"
-            }
-            try { git -C $dir fetch -q --depth 1 "https://github.com/$repo" $rev } finally { Remove-Item Env:GIT_CONFIG_COUNT, Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0 -ErrorAction SilentlyContinue }
+            git -C $dir fetch -q --depth 1 "https://github.com/$repo" $rev
             Invoke-Native "fetching $repo $rev"
             git -C $dir checkout -q FETCH_HEAD; Invoke-Native "checking out $repo $rev"
             (git -C $dir rev-parse HEAD)
@@ -2196,7 +2156,6 @@ jobs:
           REFERENCE_DIR: ${{ steps.dl.outputs.reference_dir }}
           PLAN: ${{ needs.plugin-plan.outputs.matrix }}
           SCANNER_SHA256: ${{ needs.build.outputs.scanner_sha256 }}
-          SR_READ_TOKEN_GOODSTUFFSOFTWARE: ${{ secrets.SR_READ_TOKEN_GOODSTUFFSOFTWARE }}
         run: |
           # The keys each component reads: the loader's own layout table, each
           # built plugin's used Game-SDK classes (ci/layout-table.mjs gen over
@@ -2214,19 +2173,10 @@ jobs:
           }
           function Get-Cl($e) { if ([string]$e.VersionInfo.ProductVersion -match 'CL-(\d+)$') { $Matches[1] } else { '' } }
           function Invoke-Native([string]$what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" } }
-          # The optional read token of the restricted owner reaches git only through its environment, around the one
-          # fetch of that owner's repository (see the build step of the plugin check).
-          $readToken = $env:SR_READ_TOKEN_GOODSTUFFSOFTWARE
-          Remove-Item Env:SR_READ_TOKEN_GOODSTUFFSOFTWARE -ErrorAction SilentlyContinue
           $env:GIT_TERMINAL_PROMPT = '0'
-          $readBasic = if ($readToken) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$readToken")) } else { '' }
-          if ($readBasic) { Write-Host "::add-mask::$readBasic" }
           function Get-Source([string]$repo, [string]$rev, [string]$dir) {
             git -c init.defaultBranch=main init -q $dir; Invoke-Native "git init $dir"
-            if ($readBasic -and $repo -like 'GoodStuffSoftware/*') {
-              $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/GoodStuffSoftware/.extraheader'; $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $readBasic"
-            }
-            try { git -C $dir fetch -q --depth 1 "https://github.com/$repo" $rev } finally { Remove-Item Env:GIT_CONFIG_COUNT, Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0 -ErrorAction SilentlyContinue }
+            git -C $dir fetch -q --depth 1 "https://github.com/$repo" $rev
             Invoke-Native "fetching $repo $rev"
             git -C $dir checkout -q FETCH_HEAD; Invoke-Native "checking out $repo $rev"
           }
@@ -2480,7 +2430,6 @@ jobs:
           PLAN: ${{ needs.plugin-plan.outputs.matrix }}
           SCANNER_SHA256: ${{ needs.build.outputs.scanner_sha256 }}
           APPLY_CONFIDENCE: ${{ inputs.apply_confidence || 'high' }}
-          SR_READ_TOKEN_GOODSTUFFSOFTWARE: ${{ secrets.SR_READ_TOKEN_GOODSTUFFSOFTWARE }}
         run: |
           # Per plugin with failing patterns: apply the proposals at or above
           # APPLY_CONFIDENCE to its source (ci/apply-proposals.mjs), rebuild it
@@ -2505,21 +2454,12 @@ jobs:
           }
           # Source at an exact commit, bytes as committed (no CRLF rewrite), so
           # the auto-apply job re-creates the same tree on Linux.
-          # The optional read token of the restricted owner reaches git only through its environment, around the one
-          # fetch of that owner's repository (see the build step of the plugin check); it is out of the environment
-          # before msbuild runs. A fix whose source cannot be fetched costs only that plugin's fix.
-          $readToken = $env:SR_READ_TOKEN_GOODSTUFFSOFTWARE
-          Remove-Item Env:SR_READ_TOKEN_GOODSTUFFSOFTWARE -ErrorAction SilentlyContinue
+          # A fix whose source cannot be fetched costs only that plugin's fix.
           $env:GIT_TERMINAL_PROMPT = '0'
-          $readBasic = if ($readToken) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$readToken")) } else { '' }
-          if ($readBasic) { Write-Host "::add-mask::$readBasic" }
           function Get-Source([string]$repo, [string]$rev, [string]$dir) {
             git -c init.defaultBranch=main init -q $dir; Invoke-Native "git init $dir"
             git -C $dir config core.autocrlf false
-            if ($readBasic -and $repo -like 'GoodStuffSoftware/*') {
-              $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/GoodStuffSoftware/.extraheader'; $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $readBasic"
-            }
-            try { git -C $dir fetch -q --depth 1 "https://github.com/$repo" $rev } finally { Remove-Item Env:GIT_CONFIG_COUNT, Env:GIT_CONFIG_KEY_0, Env:GIT_CONFIG_VALUE_0 -ErrorAction SilentlyContinue }
+            git -C $dir fetch -q --depth 1 "https://github.com/$repo" $rev
             Invoke-Native "fetching $repo $rev"
             git -C $dir checkout -q FETCH_HEAD; Invoke-Native "checking out $repo $rev"
           }
@@ -3089,13 +3029,13 @@ jobs:
             // A plugin reports the name in plugin-names.json (Waila for WAILA,
             // AxRuptureTimer for RuptureTimer), else its repo name.
             const table = JSON.parse(fs.readFileSync("tool/ci/plugin-names.json", "utf8"));
-            // The repository of a restricted owner reports the plugin name that ci/plugin-owners.json gives it (sr-bestbuilder is BestBuilder).
+            // The repository of a restricted owner reports the plugin name that ci/plugin-owners.json gives it.
             const restricted = JSON.parse(fs.readFileSync("tool/ci/plugin-owners.json", "utf8")).restricted ?? {};
             const planName = (e) => { const [owner, repo] = e.split("@")[0].split("/"); return restricted[owner]?.[repo] ?? repo.replace(/^StarRupture-Plugin-/, ""); };
             const entries = (process.env.PLUGINS || "").split(/\s+/).filter(Boolean);
             const built = entries.map((e) => table.find((t) => t.Repo === e.split("@")[0].split("/").pop())?.LogName ?? planName(e));
             // A plugin not in plugin-names.json yet (no release to rig) may report a name that is not its repo name
-            // (Best Builder for sr-bestbuilder). Its scan file is named after the plan name, so the stem counts too.
+            // Its scan file is named after the plan name, so the stem counts too.
             const planNames = entries.map(planName);
             for (const f of fs.readdirSync("res").filter((n) => /^plugin-.*\.json$/.test(n)).sort()) {
               const name = JSON.parse(fs.readFileSync("res/" + f, "utf8")).plugin?.name;

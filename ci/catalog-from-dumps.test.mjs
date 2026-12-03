@@ -22,19 +22,19 @@ test('parseDump reads the fixture, spaces in plugin names included', () => {
   const d = parseDump(fx('build-100.txt'));
   assert.equal(d.gameCl, '100');
   assert.equal(d.loader, '1.23.2');
-  assert.deepEqual(d.plugins[0], { name: 'Best Builder', version: '1.2.0', features: [
-    { id: 'grid', state: 'on', title: 'Grid snapping' }, { id: 'copy', state: 'off', title: 'Copy and paste' }] });
+  assert.deepEqual(d.plugins[0], { name: 'Acme Widget', version: '1.2.0', features: [
+    { id: 'zoom', state: 'on', title: 'Sample zoom' }, { id: 'mark', state: 'off', title: 'Sample marker' }] });
 });
 
 test('merge across two builds lists only the CLs whose dump says off, never *', () => {
   const { input, warnings } = merged(fx('build-200.txt'), fx('build-100.txt'));
   assert.deepEqual(warnings, []);
   assert.deepEqual(input, { plugins: [
-    { name: 'Best Builder', version: '1.2.0', features: [
-      { id: 'copy', title: 'Copy and paste', off: ['100'] }, { id: 'grid', title: 'Grid snapping', off: '-' }] },
+    { name: 'Acme Widget', version: '1.2.0', features: [
+      { id: 'mark', title: 'Sample marker', off: ['100'] }, { id: 'zoom', title: 'Sample zoom', off: '-' }] },
     { name: 'WAILA', version: '2.0.0', features: [{ id: 'tooltip', title: 'Block tooltip', off: ['200'] }] },
   ] });
-  assert.match(buildCatalog(input), /feature\tBest Builder\tcopy\t100\tCopy and paste\n/);
+  assert.match(buildCatalog(input), /feature\tAcme Widget\tmark\t100\tSample marker\n/);
 });
 
 test('a feature off on both builds lists both CLs, sorted numerically', () => {
@@ -143,11 +143,11 @@ test('the command line writes the input, and the verdict follows the published r
 });
 
 test('rigGaps names the plugins of the rig list that no dump has a row for, matched on Name or LogName', () => {
-  const { input } = merged(fx('build-100.txt'), fx('build-200.txt')); // Best Builder, WAILA
+  const { input } = merged(fx('build-100.txt'), fx('build-200.txt')); // Acme Widget, WAILA
   const names = [
     { Name: 'WAILA', LogName: 'Waila' },
     { Name: 'RuptureTimer', LogName: 'AxRuptureTimer' },
-    { Name: 'Best Builder' },
+    { Name: 'Acme Widget' },
     { Name: 'Codex', LogName: 'Codex' },
   ];
   assert.deepEqual(rigGaps(names, input), ['RuptureTimer', 'Codex']);
@@ -162,13 +162,13 @@ test('--expect-plugins reports each rig gap on stderr, exits 0 and writes nothin
   const run = (...args) => spawnSync(process.execPath, [join(here, 'catalog-from-dumps.mjs'), ...args], { encoding: 'utf8', windowsHide: true });
   const d1 = join(dir, 'a.txt'), out = join(dir, 'in.json'), names = join(dir, 'names.json');
   writeFileSync(d1, fx('build-100.txt'));
-  writeFileSync(names, JSON.stringify([{ Name: 'Best Builder' }, { Name: 'Codex', LogName: 'Codex' }, { Name: 'MiniMap' }]));
+  writeFileSync(names, JSON.stringify([{ Name: 'Acme Widget' }, { Name: 'Codex', LogName: 'Codex' }, { Name: 'MiniMap' }]));
   let r = run(d1, '--out', out, '--expect-plugins', names);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /rig gap: Codex has no plugin row in any dump\n/);
   assert.match(r.stderr, /rig gap: MiniMap has no plugin row in any dump\n/);
-  assert.ok(!/rig gap: Best Builder/.test(r.stderr));
-  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).plugins.map((p) => p.name), ['Best Builder', 'WAILA'], 'rows only for the plugins the dump has');
+  assert.ok(!/rig gap: Acme Widget/.test(r.stderr));
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).plugins.map((p) => p.name), ['Acme Widget', 'WAILA'], 'rows only for the plugins the dump has');
 
   r = run(d1, '--out', out, '--expect-plugins', join(dir, 'missing.json'));
   assert.equal(r.status, 2, 'an unreadable list stops the run');
