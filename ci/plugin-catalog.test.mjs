@@ -120,14 +120,14 @@ test('REFUSED: duplicates, compared without regard to case', () => {
   assert.match(reasons(() => parseCatalog(cat(p, 'feature\tWAILA\tx\t-\tT', 'feature\tWAILA\tx\t*\tT'))), /listed twice/);
 });
 
-test('a plugin name with single spaces: Best Builder parses, builds and takes feature rows', () => {
-  const rows = ['plugin	Best Builder	1.0', 'feature	Best Builder	grid	-	Grid'];
+test('a plugin name with single spaces: Acme Widget parses, builds and takes feature rows', () => {
+  const rows = ['plugin	Acme Widget	1.0', 'feature	Acme Widget	zoom	-	Zoom'];
   const c = parseCatalog(cat(...rows));
-  assert.equal(c.plugins[0].name, 'Best Builder');
-  assert.equal(c.plugins[0].features[0].id, 'grid');
-  const text = buildCatalog({ plugins: [{ name: 'Best Builder', version: '1.0', features: [{ id: 'grid', title: 'Grid' }] }] });
+  assert.equal(c.plugins[0].name, 'Acme Widget');
+  assert.equal(c.plugins[0].features[0].id, 'zoom');
+  const text = buildCatalog({ plugins: [{ name: 'Acme Widget', version: '1.0', features: [{ id: 'zoom', title: 'Zoom' }] }] });
   assert.equal(text, cat(...rows));
-  assert.ok(reasons(() => parseCatalog(cat('plugin	Best Builder	1', 'feature	Best  Builder	x	-	T'))), 'feature must name the plugin exactly');
+  assert.ok(reasons(() => parseCatalog(cat('plugin	Acme Widget	1', 'feature	Acme  Widget	x	-	T'))), 'feature must name the plugin exactly');
   assert.equal(parseCatalog(cat(`plugin	${'a'.repeat(31)} ${'b'.repeat(32)}	1`)).plugins.length, 1);
 });
 
@@ -136,7 +136,7 @@ test('REFUSED: a bad spaced name, a space in a feature id, a name that differs o
   for (const n of bad) assert.ok(reasons(() => parseCatalog(cat(`plugin	${n}	1`))), JSON.stringify(n));
   assert.ok(reasons(() => parseCatalog(cat('plugin	A	1', 'feature	A	x y	-	T'))), 'no space in an id');
   assert.ok(reasons(() => buildCatalog({ plugins: [{ name: 'A	B', version: '1' }] })), 'tab');
-  assert.match(reasons(() => parseCatalog(cat('plugin	Best Builder	1', 'plugin	best builder	1'))), /listed twice/);
+  assert.match(reasons(() => parseCatalog(cat('plugin	Acme Widget	1', 'plugin	acme widget	1'))), /listed twice/);
 });
 
 test('REFUSED: a feature before its plugin row, or for another plugin', () => {
