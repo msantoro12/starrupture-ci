@@ -130,7 +130,7 @@ test('the command line writes the input, and the verdict follows the published r
   assert.equal(readFileSync(join(dir, 'v2'), 'utf8'), 'unchanged');
 
   // a feature went off on a build: changed, still exit 0
-  writeFileSync(d2, fx('build-200.txt').replace('copy\ton', 'copy\toff'));
+  writeFileSync(d2, fx('build-200.txt').replace('mark\ton', 'mark\toff'));
   r = run(d1, d2, '--out', out, '--published', pub, '--verdict', join(dir, 'v3'));
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readFileSync(join(dir, 'v3'), 'utf8'), 'changed');
