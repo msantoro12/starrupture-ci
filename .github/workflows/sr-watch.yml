@@ -95,8 +95,9 @@ jobs:
     steps:
       # Polls that waited behind a long run would all do the same work in turn. A scheduled one leaves it to a newer
       # scheduled run that is already waiting: it does not poll, so nothing below it runs. A hand-started run never
-      # gives way, the support bot's half-hourly start included (it starts nothing while a run is going or waiting).
-      # If the runs cannot be read it polls as usual.
+      # gives way, the support bot's half-hourly start included (it starts nothing while it sees a run going or waiting;
+      # if it cannot read the runs it starts one anyway, and that one waits its turn). If this step cannot read the
+      # runs, the run polls as usual.
       - name: Give way to a newer scheduled poll
         id: queue
         if: github.event_name == 'schedule'

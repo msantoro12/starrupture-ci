@@ -17,8 +17,8 @@ name: SR layout refresh
 # group (sr-watch), with cancel-in-progress off and queue: max: a refresh waits for a watcher run that is going, a
 # watcher run that starts during a refresh waits for it, and neither cancels the other. Waiting runs are all kept,
 # in order (a newer one replaces none, so a hand-started watcher run is never lost); scheduled polls that piled up
-# leave the work to the newest one (sr-watch.yml). The
-# first job is a cheap look, made once the group is acquired: it skips the refresh when a client check, the
+# leave the work to the newest one (sr-watch.yml).
+# The first job is a cheap look, made once the group is acquired: it skips the refresh when a client check, the
 # client rig, the data extract, a symbol lookup or a private check has a run going or waiting. A Steam job
 # that starts after that look can still make the refresh wait for Steam while it holds the watcher's group.
 #
