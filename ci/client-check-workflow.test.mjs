@@ -4138,6 +4138,11 @@ test('refresh workflow: it runs in the watcher\'s group so a poll and a refresh 
   const group = (text) => text.match(/\nconcurrency:\n {2}group: (\S+)\n {2}cancel-in-progress: (\S+)\n/).slice(1);
   assert.deepEqual(group(refreshWf), ['sr-watch', 'false']);
   assert.deepEqual(group(watch), group(refreshWf), 'the same group and the same cancel setting as the watcher');
+  // One member without queue: max would cancel the others' waiting runs, a hand-started one included.
+  const dir = join(here, '..', '.github', 'workflows');
+  const members = readdirSync(dir).filter((n) => /\n *group: sr-watch\r?\n/.test(readFileSync(join(dir, n), 'utf8'))).sort();
+  assert.deepEqual(members, ['sr-layout-refresh.yml', 'sr-watch.yml'], 'no called workflow is in the group: a caller would wait on itself');
+  for (const text of [watch, refreshWf]) assert.match(text, /\nconcurrency:\n {2}group: sr-watch\n {2}cancel-in-progress: false\n {2}queue: max\n/);
   // The check job is in the Steam group too: a refresh queues behind whatever is signed in.
   const c = job('check');
   assert.match(c, /\n {4}concurrency:\n {6}group: sr-client-rig\n {6}cancel-in-progress: false\n {6}queue: max\n/);
@@ -4175,6 +4180,36 @@ test('refresh workflow: it skips when a client check, the rig, the data extract,
     assert.equal(busy.out, 'idle=false', `a ${s} run holds it back`);
     assert.match(busy.r.stdout, /::notice title=Layout refresh skipped::/);
   }
+});
+
+test('watcher: only a scheduled poll gives way, to a newer scheduled run that is still waiting; then nothing polls', { skip: !bash }, () => {
+  const j = watch.slice(watch.indexOf('\n  poll:\n'), watch.indexOf('\n  build:\n'));
+  assert.match(j, /- name: Give way to a newer scheduled poll\n {8}id: queue\n {8}if: github\.event_name == 'schedule'\n/);
+  assert.match(j, /- name: Poll Steam\n {8}id: poll\n {8}if: steps\.queue\.outputs\.newer != 'true'\n/);
+  assert.match(j, /\n {6}gave_way: \$\{\{ steps\.queue\.outputs\.newer \}\}\n/);
+  assert.match(watch, /\n {2}planner-extract:\n[\s\S]*?\n {4}if: [^\n]*needs\.poll\.outputs\.gave_way != 'true'/);
+  const script = runOf(j, 'Give way to a newer scheduled poll');
+  assert.ok(script.includes('actions/workflows/sr-watch.yml/runs?event=schedule&'), 'only scheduled runs count');
+  assert.ok(script.includes('select(.run_number > (env.RUN_NUMBER | tonumber) and .status != "completed")'), 'newer and not ended');
+  const run = (gh) => {
+    const dir = mkdtempSync(join(tmpdir(), 'giveway-'));
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/bash\n${gh}\n`);
+    chmodSync(join(dir, 'bin', 'gh'), 0o755);
+    writeFileSync(join(dir, 'out'), '');
+    const r = spawnSync(bash, ['-e', '-c', script], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, GH_REPO: 'msantoro12/starrupture-ci', RUN_NUMBER: '7', GITHUB_OUTPUT: join(dir, 'out'), PATH: join(dir, 'bin') + delimiter + process.env.PATH } });
+    const out = readFileSync(join(dir, 'out'), 'utf8').trim();
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(r.status, 0, r.stderr);
+    return { out, stdout: r.stdout };
+  };
+  const newer = run('echo https://github.com/x/y/actions/runs/9');
+  assert.equal(newer.out, 'newer=true');
+  assert.match(newer.stdout, /::notice title=Poll left to a newer run::.*runs\/9/);
+  assert.equal(run('exit 0').out, '', 'nothing newer: it polls');
+  const failed = run('echo \'{"message":"boom"}\'; exit 1');
+  assert.equal(failed.out, '', 'unreadable runs: it polls');
+  assert.match(failed.stdout, /::warning::/);
 });
 
 test('layout refresh: the run goes red when a planned key source left no keys, after the store has saved what it has', { skip: !bash }, () => {
