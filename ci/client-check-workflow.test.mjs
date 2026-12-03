@@ -575,12 +575,14 @@ test('rig gate: two jobs call the reusable rig, with the keyless call shape (no 
     assert.deepEqual(mapOf(j, 'secrets'), { STEAM_CI_USERNAME: '${{ secrets.STEAM_CI_USERNAME }}', STEAM_CI_LOGIN_CACHE: '${{ secrets.STEAM_CI_LOGIN_CACHE }}' }, `${n}: both secrets by name, nothing else`);
     assert.ok(!/secrets: inherit/.test(j));
     assert.match(j, /\n {4}needs: \[map-mode, candidate-loader/, `${n} needs the map job and the candidate loader`);
+    // The called job holds the Steam group: a caller holding it too would deadlock.
+    assert.ok(!/\n {4}concurrency:/.test(j), `${n}: a call job adds no group of its own`);
   }
   // The rig is called four times in the file: these two jobs and the feed-path rig on each branch's build (rig-feed, rig-feed-other).
   assert.equal(wf.match(/uses: \.\/\.github\/workflows\/sr-client-rig\.yml/g)?.length, 4);
 });
 
-test('rig gate: the second rig follows the first, even when the first fails (the rig keeps one pending run per group)', () => {
+test('rig gate: the second rig follows the first, even when the first fails', () => {
   assert.match(job('rig-branch'), /\n {4}needs: \[map-mode, candidate-loader\]\n/);
   assert.match(job('rig-other'), /\n {4}needs: \[map-mode, candidate-loader, rig-branch\]\n/);
   const n = okNeeds();
@@ -597,8 +599,6 @@ test('rig gate: the second rig follows the first, even when the first fails (the
     m[dead].result = 'skipped';
     for (const r of RIG_JOBS) assert.equal(evalExpr(jobIf(r), { needs: m, inputs: okInputs() }), false, `${r} does not run when ${dead} was skipped`);
   }
-  // The queue is the rig's own concurrency group; the call jobs add none.
-  assert.ok(!/concurrency:\n {6}group: sr-client-rig/.test(wf), 'the call jobs add no group of their own');
 });
 
 test('rig gate: the candidate, the run id and the expect come from candidate-loader; the tags the check read; no extra inputs', () => {
@@ -3593,7 +3593,7 @@ test('test_autopilot is non-live: no fork push, no PR write, rehearsal layouts a
   assert.equal(groupOf('map-mode', live), 'vmap-map-mode');
   assert.equal(groupOf('map-mode', testRun), 'vmap-map-mode-rehearsal');
   // One Steam session at a time: a test run's check waits in the same group as a live one.
-  assert.match(job('check'), /\n {4}concurrency:\n {6}group: sr-client-check-\$\{\{ inputs\.branch \}\}\n {6}cancel-in-progress: false\n/);
+  assert.match(job('check'), /\n {4}concurrency:\n {6}group: sr-client-rig\n {6}cancel-in-progress: false\n {6}queue: max\n/);
   // auto-apply is the only job with the plugin forks' keys.
   const apply = (inputs) => evalExpr(jobIf('auto-apply'), { needs: { check: { outputs: { autofix: '[{"name":"x"}]' } } }, inputs });
   assert.equal(apply(live), true);
@@ -4138,18 +4138,18 @@ test('refresh workflow: it runs in the watcher\'s group so a poll and a refresh 
   const group = (text) => text.match(/\nconcurrency:\n {2}group: (\S+)\n {2}cancel-in-progress: (\S+)\n/).slice(1);
   assert.deepEqual(group(refreshWf), ['sr-watch', 'false']);
   assert.deepEqual(group(watch), group(refreshWf), 'the same group and the same cancel setting as the watcher');
-  // The check job keeps its per-branch group too: a refresh of public queues behind a hand-started public check.
+  // The check job is in the Steam group too: a refresh queues behind whatever is signed in.
   const c = job('check');
-  assert.match(c, /\n {4}concurrency:\n {6}group: sr-client-check-\$\{\{ inputs\.branch \}\}\n {6}cancel-in-progress: false\n/);
+  assert.match(c, /\n {4}concurrency:\n {6}group: sr-client-rig\n {6}cancel-in-progress: false\n {6}queue: max\n/);
   assert.ok(!/cancel-in-progress: true/.test(wf + refreshWf + watch));
 });
 
-test('refresh workflow: it skips when a client check, the rig, the data extract or a symbol lookup has a run going or waiting, and otherwise goes on', { skip: !bash }, () => {
+test('refresh workflow: it skips when a client check, the rig, the data extract, a symbol lookup or a private check has a run going or waiting, and otherwise goes on', { skip: !bash }, () => {
   const j = refreshJob('idle');
   assert.match(j, /\n {4}permissions:\n {6}actions: read\n {4}[a-z]/, 'it only reads the runs');
   const script = runOf(j, 'Look for a run that uses Steam');
   const pattern = new RegExp(script.match(/test\("([^"]+)"\)/)[1]);
-  for (const p of ['.github/workflows/sr-client-check.yml@refs/heads/main', '.github/workflows/sr-client-rig.yml', '.github/workflows/sr-data-extract.yml', '.github/workflows/sr-symbol-lookup.yml']) assert.ok(pattern.test(p), p);
+  for (const p of ['.github/workflows/sr-client-check.yml@refs/heads/main', '.github/workflows/sr-client-rig.yml', '.github/workflows/sr-data-extract.yml', '.github/workflows/sr-symbol-lookup.yml', '.github/workflows/sr-private-check.yml']) assert.ok(pattern.test(p), p);
   for (const p of ['.github/workflows/sr-watch.yml', '.github/workflows/sr-layout-refresh.yml', '.github/workflows/sr-build-all.yml', '.github/workflows/sr-node-tests.yml', '.github/workflows/vmap-watchdog.yml']) assert.ok(!pattern.test(p), p);
   const run = (busy) => {
     const dir = mkdtempSync(join(tmpdir(), 'idle-'));

@@ -123,10 +123,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 # tools/game-extract yet). It is used for no other event, and a run that holds the login never
 # takes it. Replace it with a planner main sha once the extractor is merged.
 #
-# One Steam client session per account: the launching job shares the concurrency group of
-# sr-client-rig.yml, so it never signs in while a rig run does. GitHub keeps one waiting run per
-# group (a third replaces the second); nothing cancels a run that is going, except the watcher's
-# poll, which cancels the queued or going extract runs when a build change starts the client check.
+# One Steam client session per account: the launching job is in the concurrency group of every job
+# that signs in to Steam (sr-client-rig, queue: max), so it waits its turn and a waiting run is not
+# replaced. Nothing cancels a run that is going, except the watcher's poll, which cancels the queued
+# or going extract runs when a build change starts the client check.
 
 on:
   # Build-only: compiles Dumper-7 and the extractor, checks the scripts. No environment, no secret.
@@ -350,6 +350,7 @@ jobs:
     concurrency:
       group: sr-client-rig
       cancel-in-progress: false
+      queue: max
     outputs:
       artifact_name: ${{ steps.final.outputs.artifact_name }}
       sdk_artifact_name: ${{ steps.final.outputs.sdk_artifact_name }}

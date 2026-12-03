@@ -7,12 +7,14 @@ run-name: SR private check ${{ inputs.plugin }} on ${{ inputs.branch }}
 #
 #   gh workflow run sr-private-check.yml --ref main -f plugin=sr-bestbuilder -f ref=<branch> -f branch=public
 #
-# The result is the log: error lines of a failed build, then the verdict, the summary and one
-# line per pattern. Green is PASS, NONE or GAME-CALL. This repository is public, so the run
-# keeps nothing of the plugin: no artifact, cache, comment or issue comes from the scan job.
+# The result is the log: pass or fail, error codes with their counts, the scan's verdict and its
+# counts, and exit codes. Green is PASS, NONE or GAME-CALL. This repository is public, so nothing
+# else of the plugin is printed (no compiler line, path, file name, identifier or pattern): git,
+# msbuild and the scanner write to files that stay on the runner, and the run keeps nothing of
+# the plugin: no artifact, cache, comment or issue comes from the scan job.
 #
-# Start it only when no client check, rig, data extract or symbol lookup is going or waiting:
-# they use the same Steam account, and the client check's download is in another group.
+# It waits its turn for the CI Steam account: every job that signs in to Steam is in the
+# concurrency group sr-client-rig with queue: max.
 #
 # SECRETS (environment private-read, which serves main only)
 #   SR_READ_TOKEN_STARRUPTURE_MODLOADER   reads the plugin; named in one step only
@@ -118,10 +120,11 @@ jobs:
     environment: private-read
     permissions:
       contents: read
-    # The group of the rig, the data extract and the symbol lookup: one Steam session per account.
+    # The group of every job that signs in to Steam: one session per account, the others wait.
     concurrency:
       group: sr-client-rig
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,50 +210,82 @@ jobs:
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
 
-      # The only step given the token. A refs/heads/ ref keeps the commit's subject out of the log.
+      # The only step given the token. git is run here and not through actions/checkout, whose log can name
+      # files of the plugin. The token reaches git in the environment, never in a command line or a URL.
       - name: Check out the private plugin
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.inputs.outputs.repo }}
-          ref: refs/heads/${{ steps.inputs.outputs.ref }}
-          token: ${{ secrets.SR_READ_TOKEN_STARRUPTURE_MODLOADER }}
-          persist-credentials: false
-          submodules: false
-          path: private-src
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          SR_TOKEN: ${{ secrets.SR_READ_TOKEN_STARRUPTURE_MODLOADER }}
+          REPO: ${{ steps.inputs.outputs.repo }}
+          REF: ${{ steps.inputs.outputs.ref }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $code = -1
+          try {
+            $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:SR_TOKEN"))
+            Write-Host "::add-mask::$basic"
+            $env:GIT_CONFIG_COUNT = '1'
+            $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
+            $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basic"
+            $env:GIT_TERMINAL_PROMPT = '0'
+            $env:GCM_INTERACTIVE = 'never'
+            $env:GIT_LFS_SKIP_SMUDGE = '1'
+            $log = Join-Path $env:RUNNER_TEMP 'private-git.log'
+            $ErrorActionPreference = 'Continue'
+            git init -q private-src *> $log
+            if ($LASTEXITCODE -eq 0) { git -C private-src fetch -q --depth 1 --no-tags "https://github.com/$env:REPO" "refs/heads/$env:REF" *>> $log }
+            if ($LASTEXITCODE -eq 0) { git -C private-src checkout -q --detach FETCH_HEAD *>> $log }
+            $code = $LASTEXITCODE
+          } catch { $code = -1 }
+          if ($code -ne 0) { Write-Host "::error::the plugin checkout failed (git exit $code)"; exit 1 }
+          Write-Host 'The plugin is checked out.'
+          exit 0
 
-      # The compiler quotes source, so its output stays on the runner: only error lines are printed.
+      # The compiler quotes source, so its output stays on the runner: only error codes and counts are
+      # printed. A PowerShell error quotes paths and script lines, so it is caught and not shown.
       - name: Build the plugin (Client Release)
         timeout-minutes: 20
         shell: pwsh
         working-directory: private-src
         run: |
           $ErrorActionPreference = 'Stop'
-          . ..\ci\scan-gate.ps1
-          Copy-Item ..\loader-interface\StarRupture-ModLoader-Core\plugins\plugin_interface.h ..\plugin-sdk\include\plugin_interface.h -Force
-          $sln = @(Get-ChildItem -File -Filter *.sln)
-          if ($sln.Count -ne 1) { throw "expected one solution at the repository root, found $($sln.Count)" }
-          $tag = if (Test-Path version) { (Get-Content version -Raw).Trim() } else { 'dev' }
-          # A DLL committed where the build writes its output would pass as built here.
-          if (Test-Path 'build\Client Release\Plugins\*.dll') { throw 'the source already holds a DLL in its build output folder' }
-          $log = Join-Path $env:RUNNER_TEMP 'private-msbuild.log'
-          msbuild $sln[0].Name `
-            /p:Configuration="Client Release" `
-            /p:Platform=x64 `
-            /p:PostBuildEventUseInBuild=false `
-            /p:Rule3Check=false `
-            /p:ModLoaderBuildTag="$tag" `
-            /p:GameSDKRoot="$env:GITHUB_WORKSPACE\game-sdk" `
-            /p:PluginSDKInclude="$env:GITHUB_WORKSPACE\plugin-sdk\include" `
-            /m /p:CL_MP=true /nodeReuse:false /v:minimal *> $log
-          $code = $LASTEXITCODE
-          Select-String -LiteralPath $log -CaseSensitive -Pattern 'error [A-Z]+\d+' |
-            ForEach-Object { Write-Host (ConvertTo-NoteText $_.Line) }
-          if ($code -ne 0) { Write-Host "::error::the build failed (msbuild exit $code)"; exit 1 }
-          $dll = @(Get-ChildItem 'build\Client Release\Plugins' -File -Filter *.dll)
-          if ($dll.Count -ne 1) { throw "expected one plugin DLL, found $($dll.Count)" }
+          try {
+            Copy-Item ..\loader-interface\StarRupture-ModLoader-Core\plugins\plugin_interface.h ..\plugin-sdk\include\plugin_interface.h -Force
+            $sln = @(Get-ChildItem -File -Filter *.sln)
+            if ($sln.Count -ne 1) { Write-Host "::error::expected one solution at the repository root, found $($sln.Count)"; exit 1 }
+            $tag = if (Test-Path version) { (Get-Content version -Raw).Trim() } else { 'dev' }
+            # A DLL committed where the build writes its output would pass as built here.
+            if (Test-Path 'build\Client Release\Plugins\*.dll') { Write-Host '::error::the source already holds a DLL in its build output folder'; exit 1 }
+            $log = Join-Path $env:RUNNER_TEMP 'private-msbuild.log'
+            # The paths of the runner's command files leave the environment, so a build target cannot write to the
+            # public run summary by accident. Code that goes looking for the files is not stopped.
+            Remove-Item Env:GITHUB_ENV, Env:GITHUB_PATH, Env:GITHUB_OUTPUT, Env:GITHUB_STATE, Env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
+            $ErrorActionPreference = 'Continue'
+            msbuild $sln[0].Name `
+              /p:Configuration="Client Release" `
+              /p:Platform=x64 `
+              /p:PostBuildEventUseInBuild=false `
+              /p:Rule3Check=false `
+              /p:ModLoaderBuildTag="$tag" `
+              /p:GameSDKRoot="$env:GITHUB_WORKSPACE\game-sdk" `
+              /p:PluginSDKInclude="$env:GITHUB_WORKSPACE\plugin-sdk\include" `
+              /m /p:CL_MP=true /nodeReuse:false /v:minimal *> $log
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            # Only a known tool's prefix and four digits can be printed.
+            $codes = @(Select-String -LiteralPath $log -CaseSensitive -Pattern '\berror ((?:C|D|LNK|MSB|RC|CVT|TRK)[0-9]{4})\s*:' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value } | Group-Object -NoElement | Sort-Object Name |
+              ForEach-Object { "$($_.Name) x$($_.Count)" })
+            $found = if ($codes) { $codes -join ', ' } else { 'none' }
+            Write-Host "msbuild exit $code; error codes: $found"
+            if ($code -ne 0) { Write-Host "::error::the build failed (msbuild exit $code)"; exit 1 }
+            $dll = @(Get-ChildItem 'build\Client Release\Plugins' -File -Filter *.dll)
+            if ($dll.Count -ne 1) { Write-Host "::error::expected one plugin DLL, found $($dll.Count)"; exit 1 }
+          } catch { Write-Host '::error::the build step failed (details are not printed)'; exit 1 }
           exit 0
 
-      # Verdict, summary and patterns only; what the plugin itself prints while loaded is not shown.
+      # Verdict and counts only: pattern names and bytes, the note and what the plugin prints are not shown.
       - name: Scan the plugin
         timeout-minutes: 30
         shell: pwsh
@@ -259,34 +294,39 @@ jobs:
           REPO: ${{ steps.inputs.outputs.repo }}
         run: |
           $ErrorActionPreference = 'Stop'
-          . .\ci\scan-gate.ps1
-          $exe = Get-ChildItem -Path $env:INSTALL_DIR -Recurse -File -Filter '*-Win64-Shipping.exe' |
-            Where-Object { $_.FullName -notmatch '\\Engine\\' } | Select-Object -First 1
-          if (-not $exe) { throw 'no *-Win64-Shipping.exe in the install' }
-          $built = Join-Path $env:GITHUB_WORKSPACE 'private-src\build\Client Release\Plugins'
-          $dll = @(Get-ChildItem -LiteralPath $built -File -Filter *.dll)
-          if ($dll.Count -ne 1) { throw "expected one plugin DLL, found $($dll.Count)" }
-          $json = Join-Path $env:RUNNER_TEMP 'private-scan.json'
-          $text = Join-Path $env:RUNNER_TEMP 'private-scan.txt'
-          Assert-ScanAllowed 'build' $env:REPO $dll[0].FullName $built
-          $ErrorActionPreference = 'Continue'
-          & scanner\sr-aobscan-client.exe $exe.FullName --plugin $dll[0].FullName --json > $json 2> $text
-          $code = $LASTEXITCODE
-          $ErrorActionPreference = 'Stop'
-          $scan = $null
-          if ($code -ne 2 -and (Test-Path $json) -and (Get-Item $json).Length) {
-            try { $scan = Get-Content $json -Raw | ConvertFrom-Json } catch { $scan = $null }
-          }
-          if (-not $scan) { Write-Host "::error::sr-aobscan could not run the plugin (exit $code)"; exit 1 }
-          Write-Host "Verdict: $(ConvertTo-NoteText $scan.verdict)"
-          if ($scan.summary) { Write-Host "Summary: $(ConvertTo-NoteText ($scan.summary | ConvertTo-Json -Compress -Depth 5))" }
-          if ($scan.note) { Write-Host "Note: $(ConvertTo-NoteText $scan.note)" }
-          foreach ($p in @($scan.patterns | Where-Object { $_ })) {
-            $name = if ($p.name) { $p.name } else { "(raw) $($p.pattern)" }
-            $optional = if ($p.required) { '' } else { ' (optional)' }
-            Write-Host (ConvertTo-NoteText "$($p.result) $name$optional")
-          }
-          if ($scan.verdict -cnotin 'PASS', 'NONE', 'GAME-CALL') { Write-Host '::error::the plugin did not pass the scan'; exit 1 }
+          try {
+            . .\ci\scan-gate.ps1
+            $exe = Get-ChildItem -Path $env:INSTALL_DIR -Recurse -File -Filter '*-Win64-Shipping.exe' |
+              Where-Object { $_.FullName -notmatch '\\Engine\\' } | Select-Object -First 1
+            if (-not $exe) { Write-Host '::error::no *-Win64-Shipping.exe in the install'; exit 1 }
+            $built = Join-Path $env:GITHUB_WORKSPACE 'private-src\build\Client Release\Plugins'
+            $dll = @(Get-ChildItem -LiteralPath $built -File -Filter *.dll)
+            if ($dll.Count -ne 1) { Write-Host "::error::expected one plugin DLL, found $($dll.Count)"; exit 1 }
+            $json = Join-Path $env:RUNNER_TEMP 'private-scan.json'
+            $text = Join-Path $env:RUNNER_TEMP 'private-scan.txt'
+            Assert-ScanAllowed 'build' $env:REPO $dll[0].FullName $built
+            # The scanner loads the plugin, so the paths leave for it too (same limit as in the build).
+            Remove-Item Env:GITHUB_ENV, Env:GITHUB_PATH, Env:GITHUB_OUTPUT, Env:GITHUB_STATE, Env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
+            $ErrorActionPreference = 'Continue'
+            & scanner\sr-aobscan-client.exe $exe.FullName --plugin $dll[0].FullName --json > $json 2> $text
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            $scan = $null
+            if ($code -ne 2 -and (Test-Path $json) -and (Get-Item $json).Length) {
+              try { $scan = Get-Content $json -Raw | ConvertFrom-Json } catch { $scan = $null }
+            }
+            if (-not $scan) { Write-Host "::error::sr-aobscan could not run the plugin (exit $code)"; exit 1 }
+            # Only a known verdict word and whole numbers are taken from the result.
+            $verdict = [string]$scan.verdict
+            if ($verdict -cnotin 'PASS', 'NONE', 'GAME-CALL', 'FAIL', 'CRASH', 'REFUSED') { $verdict = 'unrecognised' }
+            Write-Host "Verdict: $verdict (scanner exit $code)"
+            $counts = @(foreach ($k in 'total', 'ok', 'missing', 'ambiguous', 'failing') {
+                $v = $scan.summary.$k
+                if ($v -is [int] -or $v -is [long]) { "$k $v" }
+              })
+            if ($counts) { Write-Host "Summary: $($counts -join ', ')" }
+            if ($verdict -cnotin 'PASS', 'NONE', 'GAME-CALL') { Write-Host '::error::the plugin did not pass the scan'; exit 1 }
+          } catch { Write-Host '::error::the scan step failed (details are not printed)'; exit 1 }
           exit 0
 
       - name: Remove the plugin and the Steam folder
@@ -295,7 +335,7 @@ jobs:
         env:
           INSTALL_DIR: ${{ steps.dl.outputs.install_dir }}
         run: |
-          foreach ($p in 'private-src', "$env:RUNNER_TEMP\private-msbuild.log", "$env:RUNNER_TEMP\private-scan.json", "$env:RUNNER_TEMP\private-scan.txt") {
+          foreach ($p in 'private-src', "$env:RUNNER_TEMP\private-git.log", "$env:RUNNER_TEMP\private-msbuild.log", "$env:RUNNER_TEMP\private-scan.json", "$env:RUNNER_TEMP\private-scan.txt") {
             if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
           }
           if (Test-Path ./ci/steam-cleanup.ps1) { ./ci/steam-cleanup.ps1 -InstallDir $env:INSTALL_DIR -Phase Folder }
