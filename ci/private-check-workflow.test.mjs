@@ -165,7 +165,7 @@ test('the scan is green for PASS, NONE and GAME-CALL only, and shows no plugin o
   const dir = workspace(t, {
     'install/Game/Binaries/Win64/Game-Win64-Shipping.exe': '',
     'private-src/build/Client Release/Plugins/p.dll': '',
-    'scanner/stub.ps1': "[Console]::Error.WriteLine('plugin-own-log')\nGet-Content $env:STUB_JSON -Raw\nexit [int]$env:STUB_EXIT\n",
+    'scanner/stub.ps1': "Write-Error 'plugin-own-log'\nGet-Content $env:STUB_JSON -Raw\nexit [int]$env:STUB_EXIT\n",
   });
   const text = script('Scan the plugin').replace('scanner\\sr-aobscan-client.exe', 'scanner\\stub.ps1');
   const scanned = (body, exit = 0, repo = 'StarRupture-ModLoader/sr-bestbuilder') => {
