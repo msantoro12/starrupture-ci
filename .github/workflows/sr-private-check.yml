@@ -258,7 +258,8 @@ jobs:
             # A DLL committed where the build writes its output would pass as built here.
             if (Test-Path 'build\Client Release\Plugins\*.dll') { Write-Host '::error::the source already holds a DLL in its build output folder'; exit 1 }
             $log = Join-Path $env:RUNNER_TEMP 'private-msbuild.log'
-            # No build target of the plugin gets the runner's command files (the run summary is public).
+            # The paths of the runner's command files leave the environment, so a build target cannot write to the
+            # public run summary by accident. Code that goes looking for the files is not stopped.
             Remove-Item Env:GITHUB_ENV, Env:GITHUB_PATH, Env:GITHUB_OUTPUT, Env:GITHUB_STATE, Env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
             $ErrorActionPreference = 'Continue'
             msbuild $sln[0].Name `
@@ -304,7 +305,7 @@ jobs:
             $json = Join-Path $env:RUNNER_TEMP 'private-scan.json'
             $text = Join-Path $env:RUNNER_TEMP 'private-scan.txt'
             Assert-ScanAllowed 'build' $env:REPO $dll[0].FullName $built
-            # The scanner loads the plugin, so its code gets no command file of the runner either.
+            # The scanner loads the plugin, so the paths leave for it too (same limit as in the build).
             Remove-Item Env:GITHUB_ENV, Env:GITHUB_PATH, Env:GITHUB_OUTPUT, Env:GITHUB_STATE, Env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
             $ErrorActionPreference = 'Continue'
             & scanner\sr-aobscan-client.exe $exe.FullName --plugin $dll[0].FullName --json > $json 2> $text

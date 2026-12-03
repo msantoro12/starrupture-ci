@@ -582,7 +582,7 @@ test('rig gate: two jobs call the reusable rig, with the keyless call shape (no 
   assert.equal(wf.match(/uses: \.\/\.github\/workflows\/sr-client-rig\.yml/g)?.length, 4);
 });
 
-test('rig gate: the second rig follows the first, even when the first fails ', () => {
+test('rig gate: the second rig follows the first, even when the first fails', () => {
   assert.match(job('rig-branch'), /\n {4}needs: \[map-mode, candidate-loader\]\n/);
   assert.match(job('rig-other'), /\n {4}needs: \[map-mode, candidate-loader, rig-branch\]\n/);
   const n = okNeeds();

@@ -17,11 +17,11 @@ name: SR layout refresh
 # group (sr-watch), with cancel-in-progress off: a refresh waits for a poll's run that is going, a poll that
 # starts during a refresh waits for it, and neither cancels the other. That group keeps one running and one
 # pending run and a newer pending run replaces an older one, so a poll that waits behind a refresh is
-# replaced by the next poll, which then runs: the watcher keeps its schedule, and a poll can be late by up
-# to the length of one refresh, once a day. The first job is a cheap look, made once the group is
-# acquired: it skips the refresh when a client check, the client rig, the data extract, a symbol lookup or
-# a private check has a run going or waiting, so the refresh never holds the watcher's group while it
-# waits for Steam.
+# replaced by the next poll, which then runs: the watcher keeps its schedule. A hand-started run with inputs
+# (a forced one) replaced that way is lost, since the next poll does not carry those inputs. The
+# first job is a cheap look, made once the group is acquired: it skips the refresh when a client check, the
+# client rig, the data extract, a symbol lookup or a private check has a run going or waiting. A Steam job
+# that starts after that look can still make the refresh wait for Steam while it holds the watcher's group.
 #
 # Schedule: 04:47 UTC, away from the watcher (minutes 7 and 37), the planner (23 and 53), the weekly
 # login-age check (Monday 06:17) and the nightly compile check (03:23). It runs from main only: a

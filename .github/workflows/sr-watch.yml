@@ -331,9 +331,8 @@ jobs:
             fi
           done
 
-      # A planner data extract that is queued or going holds the Steam session and the sr-client-rig
-      # group, which the client check below needs: its test-machine jobs would wait behind the extract
-      # and its check job could log in while the extract holds the one session. So when this poll starts
+      # A planner data extract that is queued or going is ahead of the client check below in the Steam
+      # queue (group sr-client-rig): the check and its test machines would wait for it. So when this poll starts
       # the client chain (the same condition as the client-check job below), every extract run that is
       # queued or going is cancelled, and the chain starts once they have ended or after four minutes.
       # Nothing here can stop the chain: the step ignores its own failure and the script only warns.
