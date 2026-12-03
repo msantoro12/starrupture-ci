@@ -57,13 +57,13 @@ const THIRD = 'StarRupture-ModLoader/StarRupture-Plugin-WAILA';
 
 test('gate: only a DLL built here from our repositories or the nine StarRupture-ModLoader plugins may be scanned', ps, () => {
   const cases = [
-    ['build', OWN, true], ['build', THIRD, true], ['build', 'GoodStuffSoftware/sr-bestbuilder', true],
+    ['build', OWN, true], ['build', THIRD, true], ['build', 'StarRupture-ModLoader/sr-bestbuilder', true], ['build', 'StarRupture-ModLoader/sr-perftuner', true],
     ['release', OWN, false], ['release', THIRD, false], ['hosted', THIRD, false], ['', OWN, false], ['Build', OWN, false],
     ['build', 'LetMeInside/StarRupture-Plugin-MiniMap', false], ['build', 'StarRupture-ModLoader/StarRupture-Plugin-MiniMap', false],
     ['build', 'StarRupture-ModLoader/StarRupture-Plugin-WAILA-evil', false], ['build', 'starrupture-modloader/StarRupture-Plugin-WAILA', false],
     // The names before the move to the organization, and a repository of the organization that is not one of the nine.
-    ['build', 'AlienXAXS/StarRupture-Plugin-WAILA', false], ['build', 'StarRupture-ModLoader/StarRupture-Plugin-GoToItem', false], ['build', 'StarRupture-ModLoader/sr-bestbuilder', false],
-    ['build', 'GoodStuffSoftware/other', false], ['build', `evil/${OWN}`, false], ['build', `${OWN}/x`, false],
+    ['build', 'AlienXAXS/StarRupture-Plugin-WAILA', false], ['build', 'StarRupture-ModLoader/StarRupture-Plugin-GoToItem', false], ['build', 'StarRupture-ModLoader/sr-bestbuilder-evil', false],
+    ['build', 'GoodStuffSoftware/sr-bestbuilder', false], ['release', 'StarRupture-ModLoader/sr-perftuner', false], ['build', `evil/${OWN}`, false], ['build', `${OWN}/x`, false],
   ];
   const out = runPs(scratch(), [
     `. ${q(gate)}`,
@@ -235,13 +235,15 @@ test('workflows: every sr-aobscan --plugin call is right behind the gate, on the
       const at = before.map((l) => l.trim().startsWith('Assert-ScanAllowed ')).lastIndexOf(true);
       assert.ok(at > 0, `${f}:${i + 1}: Assert-ScanAllowed comes first, in the same step`);
       assert.ok(before[at].includes(` ${m[1]}`), `${f}:${i + 1}: it checks the DLL that is scanned`);
-      assert.ok(before.some((l) => l.trim() === '. .\\ci-gate\\ci\\scan-gate.ps1'), `${f}:${i + 1}: the step loads the gate`);
+      // The private check has this repository at the workspace root; the others check the gate out apart.
+      const gate = f === 'sr-private-check.yml' ? '. .\\ci\\scan-gate.ps1' : '. .\\ci-gate\\ci\\scan-gate.ps1';
+      assert.ok(before.some((l) => l.trim() === gate), `${f}:${i + 1}: the step loads the gate`);
       assert.ok(!before.slice(at + 1).some((l) => /^\s*\$dll\s*=/.test(l)), `${f}:${i + 1}: the DLL is not changed after the check`);
     });
     // No other spelling of a scanner call with a plugin.
     for (const l of lines.filter((x) => /\$scanner\b.*--plugin/.test(x))) assert.match(l, /^\s*& \$scanner .*--plugin \$[\w[\]0.]+ --json/);
   }
-  assert.deepEqual(calls.sort(), ['sr-client-check.yml:$dll', 'sr-client-check.yml:$dll', 'sr-client-check.yml:$dll[0]']);
+  assert.deepEqual(calls.sort(), ['sr-client-check.yml:$dll', 'sr-client-check.yml:$dll', 'sr-client-check.yml:$dll[0]', 'sr-private-check.yml:$dll[0]']);
 });
 
 test('workflows: no downloaded DLL is fetched for a scan, and a committed DLL cannot pass as a built one', () => {

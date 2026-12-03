@@ -14,13 +14,14 @@
       "StarRupture-Plugin-RuptureTimer": "RuptureTimer",
       "StarRupture-Plugin-ServerUtility": "ServerUtility",
       "StarRupture-Plugin-WAILA": "WAILA",
-      "StarRupture-Plugin-WaveOptimiser": "WaveOptimiser"
+      "StarRupture-Plugin-WaveOptimiser": "WaveOptimiser",
+      "sr-bestbuilder": "BestBuilder",
+      "sr-perftuner": "PerfTuner"
     },
     "AlienXAXS": {
       "StarRupture-Plugin-BetterMap": "BetterMap",
       "StarRupture-Plugin-BetterSaving": "BetterSaving",
       "StarRupture-Plugin-DecorationRemover": "DecorationRemover"
-    },
-    "GoodStuffSoftware": { "sr-bestbuilder": "BestBuilder" }
+    }
   }
 }
