@@ -260,6 +260,7 @@ jobs:
             $log = Join-Path $env:RUNNER_TEMP 'private-msbuild.log'
             # No build target of the plugin gets the runner's command files (the run summary is public).
             Remove-Item Env:GITHUB_ENV, Env:GITHUB_PATH, Env:GITHUB_OUTPUT, Env:GITHUB_STATE, Env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
+            $ErrorActionPreference = 'Continue'
             msbuild $sln[0].Name `
               /p:Configuration="Client Release" `
               /p:Platform=x64 `
@@ -270,6 +271,7 @@ jobs:
               /p:PluginSDKInclude="$env:GITHUB_WORKSPACE\plugin-sdk\include" `
               /m /p:CL_MP=true /nodeReuse:false /v:minimal *> $log
             $code = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
             # Only a known tool's prefix and four digits can be printed.
             $codes = @(Select-String -LiteralPath $log -CaseSensitive -Pattern '\berror ((?:C|D|LNK|MSB|RC|CVT|TRK)[0-9]{4})\s*:' |
               ForEach-Object { $_.Matches[0].Groups[1].Value } | Group-Object -NoElement | Sort-Object Name |

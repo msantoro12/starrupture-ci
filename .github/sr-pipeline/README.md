@@ -73,11 +73,11 @@ A build counts as covered when any one of these is true:
 - this repository holds an unexpired artifact `sr-data-<branch>-<buildid>` from a run that succeeded;
 - an extract for that build is queued or going.
 
-For a build that is not covered it starts one extract, from `main`, with the extractor commit from `ci/data/extractor-ref.txt`. It starts at most one per watcher run, and only when no client check, client rig, extract or symbol lookup is queued or going, so it never takes the place of a run that is already waiting for the Steam session. If a second build is missing, the next watcher run takes it. The watcher's schedule is every 30 minutes on paper, but GitHub fires it only a few times a day, so a catch-up can take hours.
+For a build that is not covered it starts one extract, from `main`, with the extractor commit from `ci/data/extractor-ref.txt`. It starts at most one per watcher run, and only when no client check, client rig, extract, symbol lookup or private check is queued or going, so its long download does not go ahead of another run. If a second build is missing, the next watcher run takes it. The watcher's schedule is every 30 minutes on paper, but GitHub fires it only a few times a day, so a catch-up can take hours.
 
 If an extract fails (or times out), the script waits 6 hours after that run ended before it starts it again. After two failed runs for a build it stops and opens the issue "SR data extract: <branch> <buildid> needs attention" (label `pipeline-alert`, assigned to the owner), once. Each try downloads about 46 GB and holds the Steam session, which is why it stops. A cancelled run is not a failure. When the issue appears: read the two failed runs it links, fix the cause, then start the extract by hand with the command in the issue.
 
-When a poll finds a new game build and starts the client check, it first cancels every extract that is queued or going (a failed call is tried three times), and waits up to four minutes for them to end, so the extract does not hold up the version map publish. The cancelled build is started again by a later watcher run, and a cancelled run is not counted as a failure. A cancel step that fails, or a wait that runs out, prints a warning on the run and the client check starts anyway; an extract that is still winding down then holds the Steam session until its cleanup ends. Known limits: a client check started by hand, or a "Re-run failed jobs" of an old watcher run, does not go through the poll and cancels nothing, so start one only when no extract is running (a dispatched extract is visible at once, but it only takes the Steam session after its build job, which can take up to 40 minutes). An extract started by hand before this change has the plain title "SR data extract": the script neither counts nor cancels it.
+When a poll finds a new game build and starts the client check, it first cancels every extract that is queued or going (a failed call is tried three times), and waits up to four minutes for them to end, so the extract does not hold up the version map publish. The cancelled build is started again by a later watcher run, and a cancelled run is not counted as a failure. A cancel step that fails, or a wait that runs out, prints a warning on the run and the client check starts anyway; an extract that is still winding down then holds the Steam session until its cleanup ends. Known limits: a client check started by hand, or a "Re-run failed jobs" of an old watcher run, does not go through the poll and cancels nothing, so it waits for an extract that holds the Steam session. An extract started by hand before this change has the plain title "SR data extract": the script neither counts nor cancels it.
 
 A running extract also makes the daily layout refresh skip that day.
 
@@ -85,7 +85,7 @@ If the script cannot read something (the planner's tags, the runs, an artifact, 
 
 To change the extractor commit, open a pull request that edits the single line in `ci/data/extractor-ref.txt` (a full 40-character commit sha of `GoodStuffSoftware/star-rupture-planner`). The workflow refuses a sha that is not on the planner's `main`.
 
-To start an extract by hand, only when nothing else is using the Steam session (one at a time):
+To start an extract by hand (it waits its turn for the Steam session):
 
 ```
 gh workflow run sr-data-extract.yml --ref main -f branch=public -f buildid=<buildid> -f extractor_ref=$(cat ci/data/extractor-ref.txt) -f build_only=false
@@ -95,7 +95,7 @@ The run is titled "SR data extract <branch> <buildid>", which is how the script 
 
 ### Looking up a function in a build's PDB
 
-`sr-symbol-lookup.yml` answers "which overloads does this function have, and where are they" for one Steam build. It is run by hand, only when nothing else is using the Steam session:
+`sr-symbol-lookup.yml` answers "which overloads does this function have, and where are they" for one Steam build. It is run by hand and waits its turn for the Steam session:
 
 ```
 gh workflow run sr-symbol-lookup.yml --repo msantoro12/starrupture-ci --ref main -f branch=public -f symbol=LoadPackageAsync
