@@ -97,8 +97,7 @@ and `rig-other` call `sr-client-rig.yml` with the candidate (`candidate_run_id` 
 `candidate_artifact` and `expect` from `candidate-loader`), the default plugin set (the
 Latest releases of the nine plugins of msantoro12 and StarRupture-ModLoader, and the reviewed releases of
 MiniMap and PersistentIdFix) and both Steam secrets by name. They run
-one after the other, `rig-other` after `rig-branch` whatever its result, because the rig's
-concurrency group keeps one pending run. `rig-branch` runs on the Steam branch the check is
+one after the other, `rig-other` after `rig-branch` whatever its result. `rig-branch` runs on the Steam branch the check is
 for and gets `map-mode`'s `expect_refused`; `rig-other` runs on the other branch Steam lists
 now (`map-mode`'s `other_branch`, from `.github/sr-pipeline/rig-branches.json`) and gets
 `expect_refused_other`: exactly the refusals the loader's own rule predicts for that

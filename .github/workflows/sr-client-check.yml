@@ -1271,9 +1271,11 @@ jobs:
     environment: steam-client
     permissions:
       contents: read
+    # The group of every job that signs in to Steam: one session per account, the others wait.
     concurrency:
-      group: sr-client-check-${{ inputs.branch }}
+      group: sr-client-rig
       cancel-in-progress: false
+      queue: max
     outputs:
       autofix: ${{ steps.fix.outputs.autofix }}
     env:
@@ -4147,8 +4149,7 @@ jobs:
   #               When Steam lists no other rigged branch (map-mode's other_branch is 'none'), there is
   #               no second leg: rig-other is skipped and the gate, publish and the alert expect nothing
   #               of it. A listed branch always gets its leg, and its rig has to pass.
-  # They run one after the other: the rig's concurrency group keeps only one pending run,
-  # so a second queued call would cancel the first. rig-other waits for rig-branch whatever
+  # They run one after the other, so one run asks for the Steam account once at a time. rig-other waits for rig-branch whatever
   # its result (!cancelled() keeps it running after a failure), so a failing first rig does
   # not hide the second one's verdict. A rig fails its job on a FAIL verdict.
   # The call jobs set no environment (the rig's job runs in steam-client, which serves main
@@ -4499,7 +4500,7 @@ jobs:
       STEAM_CI_LOGIN_CACHE: ${{ secrets.STEAM_CI_LOGIN_CACHE }}
 
   # The second leg: the same loader build, on the other Steam branch, when the feed delivers rows for the
-  # build that branch runs. Its rig runs after the first one (the rig's concurrency group keeps one pending run).
+  # build that branch runs. Its rig runs after the first one.
   rig-feed-other:
     name: client rig (${{ needs.map-mode.outputs.other_branch || 'other branch' }}, feed path)
     needs: [map-mode, feed-plan, feed-loader, rig-feed]

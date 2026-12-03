@@ -36,16 +36,12 @@ run-name: SR symbol lookup ${{ inputs.branch }}
 #   the matches (ci/symbol-undecorate.ps1); ci/symbol-lookup.mjs does the rest.
 #
 # THE STEAM SESSION
-#   It shares the concurrency group sr-client-rig with the client rig and the data extract: they
-#   never run at the same time as a lookup, and a lookup never cancels or is cancelled by them.
-#   GitHub keeps one waiting run per group, and a newer waiting run replaces an older one, so a
-#   waiting lookup can be replaced by a rig or extract run and the other way round (a replaced
-#   chain run is cancelled until the next poll starts it again). The client check's own download
-#   is NOT in this group (it is in sr-client-check-<branch>), and the watcher can start one
-#   while a lookup is installing. So start a lookup only when no client check, rig, data
-#   extract or lookup is going or waiting. The update chain does not call this workflow and does
-#   not depend on it; the planner extract and the daily layout refresh (ci/planner-extract.mjs
-#   and sr-layout-refresh.yml) count a lookup that is going or waiting as busy.
+#   Every job that signs in to Steam (client check, client rig, data extract, private check and
+#   this one) is in the concurrency group sr-client-rig with queue: max: one runs at a time, the
+#   others wait their turn, and a waiting one is not replaced (GitHub holds up to 100). The update
+#   chain does not call this workflow and does not depend on it; the planner extract and the daily
+#   layout refresh (ci/planner-extract.mjs and sr-layout-refresh.yml) count a lookup that is going
+#   or waiting as busy.
 #
 # SECRETS (by name; the values are never printed)
 #   STEAM_CI_USERNAME, STEAM_CI_LOGIN_CACHE, from environment steam-client. Only the install
@@ -90,6 +86,7 @@ jobs:
     concurrency:
       group: sr-client-rig
       cancel-in-progress: false
+      queue: max
     env:
       BRANCH: ${{ inputs.branch }}
     steps:
