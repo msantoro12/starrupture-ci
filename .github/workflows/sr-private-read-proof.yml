@@ -1,0 +1,71 @@
+name: SR private read proof
+
+# Proves the read token can fetch the organisation's private repositories.
+# This repository is public, so nothing about them may reach the log: the
+# repositories are listed at run time, their names are masked, all git and API
+# output is discarded and only an index and ok or failed is printed.
+# The token is a secret of the private-read environment, which only main may use.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  proof:
+    name: private read proof
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: private-read
+    steps:
+      - name: Fetch every private repository
+        shell: bash
+        env:
+          READ_TOKEN: ${{ secrets.SR_READ_TOKEN_STARRUPTURE_MODLOADER }}
+          ORG: StarRupture-ModLoader
+        run: |
+          # An error message can quote a repository name or URL.
+          exec 2>/dev/null
+
+          auth=$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+
+          if ! list=$(GH_TOKEN="$READ_TOKEN" gh api --paginate "orgs/$ORG/repos?type=private&per_page=100" --jq '.[] | select(.private) | .name'); then
+            echo "private read failed: the repository list"
+            exit 1
+          fi
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            echo "::add-mask::$name"
+            echo "::add-mask::$ORG/$name"
+          done <<<"$list"
+
+          # git takes the header from the environment, so the token is in no argument or URL.
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0='http.https://github.com/.extraheader'
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          unset READ_TOKEN
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          total=0
+          failed=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            total=$((total + 1))
+            if git init -q "$work/$total" >/dev/null &&
+              git -C "$work/$total" fetch -q --depth 1 --no-tags "https://github.com/$ORG/$name.git" HEAD >/dev/null; then
+              echo "repository $total: ok"
+            else
+              echo "repository $total: failed"
+              failed=$((failed + 1))
+            fi
+            rm -rf "$work/$total"
+          done <<<"$list"
+
+          if [ "$total" -eq 0 ] || [ "$failed" -ne 0 ]; then
+            echo "private read failed"
+            exit 1
+          fi
+          echo "private read ok"
