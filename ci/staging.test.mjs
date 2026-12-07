@@ -285,6 +285,24 @@ test('a rehearsal of a build the base already maps pushes an empty run-suffixed 
   assert.deepEqual(refs(f), ['refs/heads/auto/update-129402-80-1', 'refs/heads/main']);
 });
 
+test('a supersede whose base already holds every row pushes an empty commit; no other run does', () => {
+  const f = fork();
+  const same = f.header('old rows\n');
+  assert.throws(() => push(f, { header: same }), /no rows to push/, 'an ordinary run is refused');
+  assert.throws(() => push(f, { header: same, proof: true }), /no rows to push/, 'a proof run is refused');
+  const r = push(f, { header: same, supersede: true, runId: 81, runAttempt: 1 });
+  assert.equal(r.pushed, true);
+  assert.equal(r.branch, 'auto/update-129402', 'the usual rule: the plain name when it is free');
+  assert.notEqual(r.sha, f.base.sha);
+  assert.equal(r.tree, f.base.tree, 'the commit changes nothing');
+  assert.equal(push(f, { header: same, supersede: true, runId: 81, runAttempt: 1 }).pushed, false, 'the same tree is found again');
+  // With rows to add it is the ordinary one-file commit.
+  const g = fork();
+  const c = push(g, { header: g.header('new rows\n'), supersede: true });
+  assert.equal(c.pushed, true);
+  assert.notEqual(c.tree, g.base.tree);
+});
+
 test('git never sees a force, a tag, a delete or a ref outside auto/update-<CL>', () => {
   const f = fork();
   const calls = [];
