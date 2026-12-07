@@ -3888,6 +3888,8 @@ jobs:
       FIRST_PUBLISH: ${{ needs.map-mode.outputs.first_publish == 'true' }}
       # A rehearsal of the build the loader already maps has no rows to push: it pushes an empty commit instead.
       REHEARSAL: ${{ inputs.rehearsal == true && contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') }}
+      # A supersede from a loader branch whose header already holds every row has no rows to push either: it pushes an empty commit too.
+      SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.supersede != '' }}
     steps:
       - name: Check the first-publish base
         if: ${{ needs.map-mode.outputs.first_publish == 'true' }}
@@ -3955,7 +3957,7 @@ jobs:
           curl -fsS https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$ssh_dir/known_hosts"
           export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
           out="$(node tool/ci/staging.mjs push --repo "$PUSH_REPO" --plan chain/stage-plan.json --build chain/build.json \
-            --header chain/version_map.generated.h --checkout loader --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL")"
+            --header chain/version_map.generated.h --checkout loader --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")"
           echo "$out" >> "$GITHUB_OUTPUT"
           echo "Loader fork: $(echo $out)" >> "$GITHUB_STEP_SUMMARY"
 

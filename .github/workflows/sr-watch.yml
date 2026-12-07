@@ -34,6 +34,12 @@ name: SR Steam watch
 # by the schedule, and it is not `force`: force is the routine retry of a check, and a retry must never be able to
 # release a CL twice (ci/MAP-MODE.md, "Supersede").
 #
+# Loader ref (the loader_ref input, a hand dispatch only): the loader branch the header is read from, in place of the
+# loader's main. For a supersede (or the rehearsal of one) that publishes one new row commit without the other
+# unpublished header lines that sit on main. The rows come from that branch's header only. It is valid with a
+# supersede and no rehearsal, or with a rehearsal and no supersede, from a hand dispatch, and nothing else
+# (ci/MAP-MODE.md, "Supersede"). The called workflow still checks the ref is a branch or tag of the loader repository.
+#
 # Retry (the retry_cl input, a hand dispatch only): one CL number whose count of rejected auto-fix attempts starts again
 # from zero, after the owner has looked at why they were rejected. It resets that one CL and nothing else, lifts no other
 # check, and is recorded in the history and in the alert issue. It is never set by the schedule. Agents dispatch it only
@@ -54,6 +60,10 @@ on:
         default: false
       supersede:
         description: 'Supersede: the seq of our own release that was bad, for a second release of the same CL (runs the check on the public build as a forced run). Empty for every ordinary run'
+        type: string
+        default: ''
+      loader_ref:
+        description: 'Loader ref: the loader branch to read the header from instead of main, for a supersede (or the rehearsal of one) that must publish one row commit without the other unpublished header lines on main. Only with a supersede and no rehearsal, or with a rehearsal and no supersede. Empty for every ordinary run'
         type: string
         default: ''
       retry_cl:
@@ -136,6 +146,31 @@ jobs:
           case "$perm" in
             admin|write) echo "supersede: $ACTOR has $perm permission on $GH_REPO" ;;
             *) echo "::error::a supersede needs admin or write permission on $GH_REPO; $ACTOR has '$perm'"; exit 2 ;;
+          esac
+
+      # A loader_ref is a hand dispatch with a plain branch name, and only with a supersede and no rehearsal, or with a
+      # rehearsal and no supersede; anything else stops here, before the poll. The name is only checked for its characters
+      # here: the called workflow checks it is a branch or tag of the loader repository (never a fork's, never a pull request).
+      # Same actor rule as a supersede: admin or write permission, read again from the API, and a permission that cannot be read refuses it.
+      - name: Refuse a malformed loader ref
+        if: ${{ inputs.loader_ref != '' }}
+        env:
+          LOADER_REF: ${{ inputs.loader_ref }}
+          SUPERSEDE: ${{ inputs.supersede }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          [ "$EVENT" = workflow_dispatch ] \
+            && { { [ -n "$SUPERSEDE" ] && [ "$REHEARSAL" != true ]; } || { [ -z "$SUPERSEDE" ] && [ "$REHEARSAL" = true ]; }; } \
+            || { echo "::error::loader_ref is for a hand dispatch of a supersede (and no rehearsal) or of a rehearsal (and no supersede)"; exit 2; }
+          [[ "$LOADER_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$LOADER_REF" != *..* && "$LOADER_REF" != *//* && "$LOADER_REF" != */ && "$LOADER_REF" != *. && "$LOADER_REF" != *.lock ]] \
+            || { echo "::error::loader_ref is one plain branch name of the loader repository"; exit 2; }
+          perm="$(gh api "repos/$GH_REPO/collaborators/$ACTOR/permission" --jq .permission)" \
+            || { echo "::error::cannot read the permission of $ACTOR on $GH_REPO, so the loader ref is refused"; exit 2; }
+          case "$perm" in
+            admin|write) echo "loader_ref: $ACTOR has $perm permission on $GH_REPO" ;;
+            *) echo "::error::a loader ref needs admin or write permission on $GH_REPO; $ACTOR has '$perm'"; exit 2 ;;
           esac
 
       # A retry is a hand dispatch with one CL number, and never with a rehearsal; anything else stops here, before the poll.
@@ -432,6 +467,8 @@ jobs:
       supersede: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.supersede || '' }}
       # The same for a retry: only a hand dispatch can name the CL, and only the public leg publishes.
       retry_cl: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.retry_cl || '' }}
+      # The same for a loader ref: empty everywhere else, so every ordinary run reads the loader's main. loader_repo is not passed.
+      loader_ref: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.loader_ref || '' }}
     secrets:
       STEAM_CI_USERNAME: ${{ secrets.STEAM_CI_USERNAME }}
       STEAM_CI_LOGIN_CACHE: ${{ secrets.STEAM_CI_LOGIN_CACHE }}
