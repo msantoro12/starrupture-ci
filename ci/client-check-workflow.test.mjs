@@ -3305,7 +3305,7 @@ test('proof_run: a dispatch input only; sr-watch cannot set it; it never publish
   // The push: the run-suffixed name only.
   const push = job('push-loader');
   assert.match(push, /\n {6}PROOF: \$\{\{ inputs\.proof_run == true \|\| inputs\.rehearsal == true \|\| needs\.map-mode\.outputs\.first_publish == 'true' \}\}\n/);
-  assert.ok(runOf(push, 'Commit the header and push the branch').includes('--run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL")'));
+  assert.ok(runOf(push, 'Commit the header and push the branch').includes('--run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
   // The rest of the chain runs for it as for the unattended chain: nothing else keys on proof_run.
   for (const name of ['push-loader', 'candidate-loader', 'rig-branch', 'rig-other', 'feed-plan', 'feed-loader', 'rig-feed', 'feed-gate', 'rig-gate']) assert.ok(!jobIf(name).includes('proof_run'), name);
 });
@@ -4492,7 +4492,7 @@ test('rehearsal: the hold skip is conditioned on the input, on public, map mode 
   assert.equal(wf.match(/--rehearsal/g)?.length, 2, 'the decide flag line and the push-loader one');
   // push-loader's empty commit is for the same runs only: a rehearsal called by sr-watch.
   const pushEnv = job('push-loader').match(/\n {6}REHEARSAL: (\$\{\{ .* \}\})\n/)?.[1];
-  assert.ok(pushEnv && job('push-loader').includes('--rehearsal "$REHEARSAL")'));
+  assert.ok(pushEnv && job('push-loader').includes('--rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
   assert.equal(evalExpr(pushEnv, ctx()), true);
   assert.equal(evalExpr(pushEnv, ctx({ rehearsal: false })), false);
   assert.equal(evalExpr(pushEnv, ctx({}, 'msantoro12/starrupture-ci/.github/workflows/sr-client-check.yml@refs/heads/main')), false);
