@@ -1264,10 +1264,10 @@ It is not `force`: force is the routine retry of a check and must never release 
   with any supersede. To publish one new row commit without them, dispatch with `loader_ref` set to a branch of the
   loader repository that holds the published state plus that one commit. The run then reads the header from that branch
   in place of `main`: the covered checks, the published base, the identity check, the candidate and the push all use
-  the commit the branch is at when the scan runs, so the rows ride along from that branch's header only. Only the
+  the commit the branch is at when the scan runs (except the plugin interface header, which is read at the branch tip as it is then), so the rows ride along from that branch's header only. Only the
   public leg takes it, and only a hand dispatch.
   - It is valid with a `supersede` and no rehearsal, or with a `rehearsal` and no supersede (to rehearse the same
-    dispatch first). Any other mix, a schedule, or a name that is not a plain branch name is refused before the poll,
+    dispatch first). Any other mix, a schedule, or a name that is not a plain branch (or tag) name is refused before the poll,
     with the same admin-or-write actor check as the supersede. The called workflow then checks the ref is a branch or
     tag of the loader repository itself, never a fork's or a pull request's. `loader_repo` is not an input of the
     watcher and stays the default.

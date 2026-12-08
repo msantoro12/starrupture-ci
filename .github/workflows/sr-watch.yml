@@ -148,7 +148,7 @@ jobs:
             *) echo "::error::a supersede needs admin or write permission on $GH_REPO; $ACTOR has '$perm'"; exit 2 ;;
           esac
 
-      # A loader_ref is a hand dispatch with a plain branch name, and only with a supersede and no rehearsal, or with a
+      # A loader_ref is a hand dispatch with a plain branch (or tag) name, and only with a supersede and no rehearsal, or with a
       # rehearsal and no supersede; anything else stops here, before the poll. The name is only checked for its characters
       # here: the called workflow checks it is a branch or tag of the loader repository (never a fork's, never a pull request).
       # Same actor rule as a supersede: admin or write permission, read again from the API, and a permission that cannot be read refuses it.
@@ -165,7 +165,7 @@ jobs:
             && { { [ -n "$SUPERSEDE" ] && [ "$REHEARSAL" != true ]; } || { [ -z "$SUPERSEDE" ] && [ "$REHEARSAL" = true ]; }; } \
             || { echo "::error::loader_ref is for a hand dispatch of a supersede (and no rehearsal) or of a rehearsal (and no supersede)"; exit 2; }
           [[ "$LOADER_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] && [[ "$LOADER_REF" != *..* && "$LOADER_REF" != *//* && "$LOADER_REF" != */ && "$LOADER_REF" != *. && "$LOADER_REF" != *.lock ]] \
-            || { echo "::error::loader_ref is one plain branch name of the loader repository"; exit 2; }
+            || { echo "::error::loader_ref is one plain branch (or tag) name of the loader repository"; exit 2; }
           perm="$(gh api "repos/$GH_REPO/collaborators/$ACTOR/permission" --jq .permission)" \
             || { echo "::error::cannot read the permission of $ACTOR on $GH_REPO, so the loader ref is refused"; exit 2; }
           case "$perm" in
@@ -467,8 +467,8 @@ jobs:
       supersede: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.supersede || '' }}
       # The same for a retry: only a hand dispatch can name the CL, and only the public leg publishes.
       retry_cl: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.retry_cl || '' }}
-      # The same for a loader ref: empty everywhere else, so every ordinary run reads the loader's main. loader_repo is not passed.
-      loader_ref: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.loader_ref || '' }}
+      # The same for a loader ref: 'main' everywhere else (the check's own default, passed on purpose: an explicit empty string would replace it), so every ordinary run reads the loader's main. loader_repo is not passed.
+      loader_ref: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.loader_ref || 'main' }}
     secrets:
       STEAM_CI_USERNAME: ${{ secrets.STEAM_CI_USERNAME }}
       STEAM_CI_LOGIN_CACHE: ${{ secrets.STEAM_CI_LOGIN_CACHE }}

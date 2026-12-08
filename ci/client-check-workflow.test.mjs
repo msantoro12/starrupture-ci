@@ -5404,10 +5404,10 @@ test('loader_ref (wiring): the input is on sr-watch, empty by default; only a ha
   assert.match(watch, /\n {6}loader_ref:\n {8}description: [^\n]+\n {8}type: string\n {8}default: ''\n/, 'sr-watch dispatch input');
   assert.match(call, /\n {6}loader_ref:\n[\s\S]*?type: string\n[\s\S]*?default: 'main'/, 'the check keeps its default main for every call that passes nothing');
   assert.equal(watchLoaderRef('workflow_dispatch', 'public', 'loader-row-commit'), 'loader-row-commit');
-  assert.equal(watchLoaderRef('workflow_dispatch', 'public_test_branch', 'loader-row-commit'), '', 'only the public leg publishes');
-  assert.equal(watchLoaderRef('schedule', 'public', ''), '', 'the cron path');
-  assert.equal(watchLoaderRef('schedule', 'public', 'loader-row-commit'), '', 'even if a value reached a scheduled run');
-  assert.equal(watchLoaderRef('workflow_dispatch', 'public', ''), '', 'a dispatch without it: the call gets the empty string, which the check reads as its default');
+  assert.equal(watchLoaderRef('workflow_dispatch', 'public_test_branch', 'loader-row-commit'), 'main', 'only the public leg publishes');
+  assert.equal(watchLoaderRef('schedule', 'public', ''), 'main', 'the cron path');
+  assert.equal(watchLoaderRef('schedule', 'public', 'loader-row-commit'), 'main', 'even if a value reached a scheduled run');
+  assert.equal(watchLoaderRef('workflow_dispatch', 'public', ''), 'main', 'a dispatch without it: the call passes the default of the check explicitly, never an empty string that would replace it');
   const client = watchJob('client-check');
   assert.equal(client.match(/\n {6}loader_ref: /g)?.length, 1, 'passed to the check once');
   assert.ok(!nonComment(client).some((l) => l.includes('loader_repo')),'the branch lives in the loader repository the check already reads');
