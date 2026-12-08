@@ -5,3 +5,4 @@
 TClassMap<EClassRepNodeMapping>::Map
 FObjectKey::ObjectIndex
 FObjectKey::ObjectSerialNumber
+UCrBuildingComponent::PlacementLocation
