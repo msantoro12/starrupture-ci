@@ -1260,6 +1260,20 @@ It is not `force`: force is the routine retry of a check and must never release 
   tell an agent from the owner. Agents dispatch supersede (or retry) only on the owner's OK: write access cannot tell an agent from the owner, so this policy carries it. The alert line names the actor.
 - **The history has to hold the release.** The named seq must be a release of that CL in `vmap-history.json`, so after
   a history write that failed (see "A history that did not upload") restore the history first, with the command printed there.
+- **A loader branch instead of `main`.** Header lines that sit on the loader's `main` but are not published yet go out
+  with any supersede. To publish one new row commit without them, dispatch with `loader_ref` set to a branch of the
+  loader repository that holds the published state plus that one commit. The run then reads the header from that branch
+  in place of `main`: the covered checks, the published base, the identity check, the candidate and the push all use
+  the commit the branch is at when the scan runs (except the plugin interface header, which is read at the branch tip as it is then), so the rows ride along from that branch's header only. Only the
+  public leg takes it, and only a hand dispatch.
+  - It is valid with a `supersede` and no rehearsal, or with a `rehearsal` and no supersede (to rehearse the same
+    dispatch first). Any other mix, a schedule, or a name that is not a plain branch (or tag) name is refused before the poll,
+    with the same admin-or-write actor check as the supersede. The called workflow then checks the ref is a branch or
+    tag of the loader repository itself, never a fork's or a pull request's. `loader_repo` is not an input of the
+    watcher and stays the default.
+  - When the branch's header already holds every row of the candidate, a supersede has no row to commit. It pushes an
+    empty commit as the candidate branch (as a rehearsal does), so the candidate loader, the rig and the publish
+    job still run on it. An ordinary run with nothing to push is still refused.
 
 #### Retry: start one CL's attempts again
 

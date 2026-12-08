@@ -3305,7 +3305,7 @@ test('proof_run: a dispatch input only; sr-watch cannot set it; it never publish
   // The push: the run-suffixed name only.
   const push = job('push-loader');
   assert.match(push, /\n {6}PROOF: \$\{\{ inputs\.proof_run == true \|\| inputs\.rehearsal == true \|\| needs\.map-mode\.outputs\.first_publish == 'true' \}\}\n/);
-  assert.ok(runOf(push, 'Commit the header and push the branch').includes('--run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL")'));
+  assert.ok(runOf(push, 'Commit the header and push the branch').includes('--run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
   // The rest of the chain runs for it as for the unattended chain: nothing else keys on proof_run.
   for (const name of ['push-loader', 'candidate-loader', 'rig-branch', 'rig-other', 'feed-plan', 'feed-loader', 'rig-feed', 'feed-gate', 'rig-gate']) assert.ok(!jobIf(name).includes('proof_run'), name);
 });
@@ -4492,7 +4492,7 @@ test('rehearsal: the hold skip is conditioned on the input, on public, map mode 
   assert.equal(wf.match(/--rehearsal/g)?.length, 2, 'the decide flag line and the push-loader one');
   // push-loader's empty commit is for the same runs only: a rehearsal called by sr-watch.
   const pushEnv = job('push-loader').match(/\n {6}REHEARSAL: (\$\{\{ .* \}\})\n/)?.[1];
-  assert.ok(pushEnv && job('push-loader').includes('--rehearsal "$REHEARSAL")'));
+  assert.ok(pushEnv && job('push-loader').includes('--rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
   assert.equal(evalExpr(pushEnv, ctx()), true);
   assert.equal(evalExpr(pushEnv, ctx({ rehearsal: false })), false);
   assert.equal(evalExpr(pushEnv, ctx({}, 'msantoro12/starrupture-ci/.github/workflows/sr-client-check.yml@refs/heads/main')), false);
@@ -4662,7 +4662,7 @@ test('supersede (wiring): no watch code path sets it; only the dispatch input re
   // Every use of the word in sr-watch is the input declaration, a read of inputs.supersede, or the step that refuses a bad one.
   for (const line of nonComment(watch)) {
     if (!/supersede/i.test(line)) continue;
-    assert.ok(/^\s*supersede:\s*$/.test(line) || /^\s*description: 'Supersede:/.test(line) || /inputs\.supersede/.test(line) || /name: Refuse a malformed supersede/.test(line) || /\$SUPERSEDE|seq of the release being replaced/.test(line) || /\$ACTOR/.test(line), `unexpected use: ${line.trim()}`);
+    assert.ok(/^\s*supersede:\s*$/.test(line) || /^\s*description: 'Supersede:/.test(line) || /inputs\.supersede/.test(line) || /name: Refuse a malformed supersede/.test(line) || /\$SUPERSEDE|seq of the release being replaced/.test(line) || /\$ACTOR/.test(line) || /loader[_ ]ref/i.test(line), `unexpected use: ${line.trim()}`);
   }
   assert.ok(!nonComment(watch).some((l) => /supersede/i.test(l) && />>\s*"?\$\{?GITHUB_(OUTPUT|ENV)/.test(l)), 'no step writes it as an output or environment value');
   // The scripts the watcher runs know nothing of it, so no output of the poll can carry one.
@@ -5391,4 +5391,92 @@ test('rehearsal branch cleanup: only a rehearsal, after the candidate loader, an
   assert.equal(ok.status, 0, ok.stderr);
   assert.deepEqual(heads(), ['auto/update-130045', 'auto/update-130045-8-1']);
   assert.equal(run('auto/update-130045-9-1').status, 0, 'already gone is fine');
+});
+
+// ------------------------------------------------------------ loader_ref: a hand dispatch that reads the header from a loader branch instead of main
+
+const watchLoaderRef = (event, branch, input) => {
+  const expr = watch.match(/\n {6}loader_ref: \$\{\{ (.*) \}\}\n/)[1];
+  return new Function('github', 'matrix', 'inputs', `return (${expr.replace(/!=/g, '!==').replace(/([^=!<>])==(?!=)/g, '$1===')});`)({ event_name: event }, { branch }, { loader_ref: input });
+};
+
+test('loader_ref (wiring): the input is on sr-watch, empty by default; only a hand dispatch on the public leg passes it, and loader_repo is never passed', () => {
+  assert.match(watch, /\n {6}loader_ref:\n {8}description: [^\n]+\n {8}type: string\n {8}default: ''\n/, 'sr-watch dispatch input');
+  assert.match(call, /\n {6}loader_ref:\n[\s\S]*?type: string\n[\s\S]*?default: 'main'/, 'the check keeps its default main for every call that passes nothing');
+  assert.equal(watchLoaderRef('workflow_dispatch', 'public', 'loader-row-commit'), 'loader-row-commit');
+  assert.equal(watchLoaderRef('workflow_dispatch', 'public_test_branch', 'loader-row-commit'), 'main', 'only the public leg publishes');
+  assert.equal(watchLoaderRef('schedule', 'public', ''), 'main', 'the cron path');
+  assert.equal(watchLoaderRef('schedule', 'public', 'loader-row-commit'), 'main', 'even if a value reached a scheduled run');
+  assert.equal(watchLoaderRef('workflow_dispatch', 'public', ''), 'main', 'a dispatch without it: the call passes the default of the check explicitly, never an empty string that would replace it');
+  const client = watchJob('client-check');
+  assert.equal(client.match(/\n {6}loader_ref: /g)?.length, 1, 'passed to the check once');
+  assert.ok(!nonComment(client).some((l) => l.includes('loader_repo')),'the branch lives in the loader repository the check already reads');
+  assert.ok(!watchJob('server-check').includes('loader_ref'), 'the server check never takes it');
+  // No step of sr-watch writes it as an output or environment value, and the scripts the watcher runs know nothing of it.
+  assert.ok(!nonComment(watch).some((l) => /loader_ref/.test(l) && />>\s*"?\$\{?GITHUB_(OUTPUT|ENV)/.test(l)), 'no step writes it as an output or environment value');
+  for (const f of readdirSync(PIPELINE).filter((n) => n.endsWith('.mjs'))) {
+    assert.ok(!/loader_ref/i.test(readFileSync(join(PIPELINE, f), 'utf8')), `${f} does not touch it`);
+  }
+});
+
+test('loader_ref (watch): only a supersede without a rehearsal, or a rehearsal without a supersede, from a hand dispatch with a plain branch name and a writer; all of it before the poll', { skip: !bash }, () => {
+  const stepName = 'Refuse a malformed loader ref';
+  assert.match(step(poll, stepName), /\n {8}if: \$\{\{ inputs\.loader_ref != '' \}\}\n/);
+  for (const name of ['SUPERSEDE: ${{ inputs.supersede }}', 'REHEARSAL: ${{ inputs.rehearsal }}', 'ACTOR: ${{ github.actor }}', 'LOADER_REF: ${{ inputs.loader_ref }}']) assert.ok(step(poll, stepName).includes(`\n          ${name}\n`), name);
+  assert.ok(poll.indexOf(`- name: ${stepName}`) < poll.indexOf('- name: Poll Steam'), 'it stops the run before the poll');
+  const run = (perm, env = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'watch-loaderref-'));
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/bash
+printf 'gh %s\\n' "$*" >> calls.log
+[ "$PERM" = unreadable ] && { echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1; }
+echo "$PERM"
+`);
+    chmodSync(join(dir, 'bin', 'gh'), 0o755);
+    const r = sh(runOf(poll, stepName), dir, { PATH: join(dir, 'bin') + delimiter + process.env.PATH, GH_REPO: 'o/r', ACTOR: 'someone', PERM: perm, LOADER_REF: 'loader-row-commit', SUPERSEDE: '1763500000', REHEARSAL: 'false', EVENT: 'workflow_dispatch', ...env });
+    return { r, calls: existsSync(join(dir, 'calls.log')) ? readFileSync(join(dir, 'calls.log'), 'utf8') : '' };
+  };
+  // A supersede alone, and a rehearsal alone, with a writer.
+  for (const env of [{}, { SUPERSEDE: '', REHEARSAL: 'true' }, { LOADER_REF: 'feature/rows-1.2_x' }]) for (const perm of ['admin', 'write']) {
+    const ok = run(perm, env);
+    assert.equal(ok.r.status, 0, ok.r.stdout + ok.r.stderr);
+    assert.equal(ok.calls, 'gh api repos/o/r/collaborators/someone/permission --jq .permission\n');
+  }
+  for (const perm of ['read', 'none', '']) {
+    const no = run(perm);
+    assert.equal(no.r.status, 2, perm);
+    assert.match(no.r.stdout, /::error::a loader ref needs admin or write permission on o\/r; someone has '/);
+  }
+  const unreadable = run('unreadable');
+  assert.equal(unreadable.r.status, 2);
+  assert.match(unreadable.r.stdout, /::error::cannot read the permission of someone on o\/r, so the loader ref is refused/);
+  // Refused before the API is read: a schedule, neither a supersede nor a rehearsal, both, and a name that is not a plain branch.
+  const refused = [
+    { EVENT: 'schedule' }, { SUPERSEDE: '' }, { REHEARSAL: 'true' },
+    ...['-x', '.x', 'a..b', 'a//b', 'a/', 'a.', 'a.lock', 'a b', 'a:b', 'a~1', 'a^b', 'a?b', 'a*b', 'a[b', 'a\\b', 'a@{b', 'x'.repeat(101), 'refs/pull/5/head ', '$(id)'].map((LOADER_REF) => ({ LOADER_REF })),
+  ];
+  for (const env of refused) {
+    const bad = run('admin', env);
+    assert.equal(bad.r.status, 2, JSON.stringify(env));
+    assert.equal(bad.calls, '', `${JSON.stringify(env)} never reaches the API`);
+  }
+});
+
+test('loader_ref (chain): the check reads the header, the base, the identity and the push from the commit the ref names, and a supersede with every row already on that branch still pushes', () => {
+  // Every later use takes the commit the scan resolved, never the moving name.
+  const mm = job('map-mode');
+  assert.match(mm, /repository: \$\{\{ inputs\.loader_repo \}\}\n\s+ref: \$\{\{ needs\.build\.outputs\.loader_sha \}\}\n\s+path: loader\n/);
+  assert.ok(!/ref: \$\{\{ inputs\.loader_ref \}\}/.test(mm));
+  // push-loader: the empty commit of a supersede is for a call made by sr-watch with a supersede, and for nothing else.
+  const push = job('push-loader');
+  const env = push.match(/\n {6}SUPERSEDE: (\$\{\{ .* \}\})\n/)?.[1];
+  assert.ok(env && push.includes('--rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
+  const NOT_WATCH = 'o/r/.github/workflows/other.yml@refs/heads/main';
+  const ctx = (inputs = {}, workflow_ref = 'o/r/.github/workflows/sr-watch.yml@refs/heads/main') => ({ needs: {}, inputs: { supersede: '1763500000', ...inputs }, github: { workflow_ref } });
+  assert.equal(evalExpr(env, ctx()), true);
+  assert.equal(evalExpr(env, ctx({ supersede: '' })), false, 'an ordinary run');
+  assert.equal(evalExpr(env, ctx({}, NOT_WATCH)), false, 'a call from anywhere else');
+  assert.equal(evalExpr(env, ctx({ supersede: '', rehearsal: true })), false, 'a rehearsal has its own');
+  // The proof rule is untouched: a supersede does not make the run a proof run.
+  assert.match(push, /\n {6}PROOF: \$\{\{ inputs\.proof_run == true \|\| inputs\.rehearsal == true \|\| needs\.map-mode\.outputs\.first_publish == 'true' \}\}\n/);
 });
