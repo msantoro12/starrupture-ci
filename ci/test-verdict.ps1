@@ -285,6 +285,10 @@ $clientCases = [ordered]@{
  'layout_line_build_last_newest' = @{ Mut = { param($c) $c.ml = $c.ml -replace '(SDK CL 127004 against the game: .* in all)$', '$1; game build 129402, no table of its own: the newest is used' } }
  'layout_line_build_last_mismatch' = @{ Mut = { param($c) $c.ml = $c.ml -replace '(SDK CL 127004 against the game: .* in all)$', '$1; game build 127004' -replace '159 checked, 0 mismatched', '159 checked, 3 mismatched' }; Fail = 'layout_ok' }
  'layout_line_build_last_missing' = @{ Mut = { param($c) $c.ml = $c.ml -replace '(SDK CL 127004 against the game: .* in all)$', '$1; game build 127004' -replace '0 missing', '2 missing' }; Fail = 'layout_ok' }
+ # Loader v1.28.1 renamed the word before the CL from "SDK" to "table"; the same line must read the same.
+ 'layout_line_table_word'  = @{ Mut = { param($c) $c.ml = $c.ml -replace 'SDK CL 127004 against', 'table CL 127004 against' } }
+ 'layout_line_table_word_mismatch' = @{ Mut = { param($c) $c.ml = $c.ml -replace 'SDK CL 127004 against', 'table CL 127004 against' -replace '159 checked, 0 mismatched', '159 checked, 3 mismatched' }; Fail = 'layout_ok' }
+ 'layout_line_table_word_missing' = @{ Mut = { param($c) $c.ml = $c.ml -replace 'SDK CL 127004 against', 'table CL 127004 against' -replace '0 missing', '2 missing' }; Fail = 'layout_ok' }
  'layout_plugins_off'      = @{ Mut = { param($c) $c.ml += "$($err)[init] Layout mismatch -- plugins are switched off for this session" }; Fail = 'plugins_not_switched_off' }
  'layout_not_run'          = @{ Mut = { param($c) $c.ml += "$($err)[init] The game did not finish starting within 120 seconds, so the layout check could not run -- plugins are switched off for this session" }; Fail = 'layout_ok' }
  'layout_not_run_off'      = @{ Mut = { param($c) $c.ml += "$($err)[init] The game did not finish starting within 120 seconds, so the layout check could not run -- plugins are switched off for this session" }; Fail = 'plugins_not_switched_off' }
