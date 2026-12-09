@@ -914,8 +914,8 @@ printf '%s\\n' "$*" >> "$FAKE_DIR/calls.log"
 [ -n "$FAKE_FAIL" ] && case "$*" in *"$FAKE_FAIL"*) exit 1 ;; esac
 reply() { [ -f "$FAKE_DIR/$1" ] && cat "$FAKE_DIR/$1"; return 0; }
 case "$1 $2" in
-  "pr list") reply pr.json ;;
-  "pr view") case "$*" in *title*) echo "Game build 26461198 on public_test_branch" ;; *) reply pr-chain-labels.txt ;; esac ;;
+  "pr list") if [ -f "$FAKE_DIR/pr-number.txt" ]; then reply pr-number.txt; else reply pr.json; fi ;;
+  "pr view") case "$*" in *title*) echo "Game build 26461198 on public_test_branch" ;; *createdAt*) reply pr.json ;; *) reply pr-chain-labels.txt ;; esac ;;
   "issue list") if [ -f "$FAKE_DIR/issue-number.txt" ]; then
       # The stale-PR step asks for "<number> <state>" lines (--json ...,state); the alert job asks for the number.
       case "$*" in *"number,title,state"*) st=OPEN; [ -f "$FAKE_DIR/issue-closed.txt" ] && st=CLOSED
@@ -1165,7 +1165,7 @@ const staleRun = ({ ageH, createdH = ageH, labels = [], matrix = '[{"branch":"pu
   const pr = { number: 26, headRefName: 'game-update/client-public_test_branch-26461198', title: 'Game build 26461198 on public_test_branch', createdAt: hoursAgo(createdH), labels: ['game-update', ...labels].map((name) => ({ name })) };
   if (!noCommits) pr.commits = [{ committedDate: hoursAgo(createdH) }, { committedDate: hoursAgo(ageH) }];
   const files = {};
-  if (!noPr) files['pr.json'] = JSON.stringify(pr);
+  if (!noPr) { files['pr.json'] = JSON.stringify(pr); files['pr-number.txt'] = '26\n'; }
   if (issue) files['issue-number.txt'] = `${issue}\n`;
   if (closed) files['issue-closed.txt'] = '\n';
   if (issueBody) files['issue-body.txt'] = `${issueBody}\n`;
@@ -1183,6 +1183,22 @@ const watchJob = (name) => {
   return next < 0 ? rest : rest.slice(0, next + 1);
 };
 const poll = watchJob('poll');
+
+test('stale PR: the list call asks for scalar fields only, so the GraphQL node limit is not reached', () => {
+  const s = step(poll, 'Alert on a stale game-update PR');
+  const list = s.match(/gh pr list[^\n]*(?:\\\n[^\n]*)*/)[0];
+  assert.match(list, /--json number,headRefName(?![\w,])/);
+  // commits, labels, author, assignees and comments are connections: over many PRs they pass the 500,000-node limit.
+  assert.doesNotMatch(list, /commits|labels|author|assignees|comments|reviews|participants/);
+  // The one PR found is read alone, where those fields are cheap.
+  assert.match(s, /gh pr view "\$number" --json number,createdAt,commits,labels/);
+});
+
+test('stale PR: a failure of the alert step is logged and does not stop the poll', () => {
+  const s = step(poll, 'Alert on a stale game-update PR');
+  assert.match(s, /\n {8}continue-on-error: true\n/);
+  assert.match(s, /trap 'echo "::warning title=Stale-PR alert failed::/);
+});
 
 test('stale PR (leg C1): the step runs on the skip path only, and the poll job may write issues', () => {
   const s = step(poll, 'Alert on a stale game-update PR');
