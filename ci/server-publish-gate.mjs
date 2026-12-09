@@ -137,7 +137,7 @@ function lineReasons(text, exe) {
     if (COLUMNS[f[0]].some((col, n) => f[col] !== want[n])) {
       reasons.push(`line ${i + 1}: not the scanned exe's build, stamp and size (CL-${want.join(' ')}): ${JSON.stringify(line)}`);
     }
-    if (f[0] === 'function' && f[PATTERN_COLUMN] !== '-') {
+    if (f[0] === 'function' && f.length > PATTERN_COLUMN && f[PATTERN_COLUMN] !== '-') {
       reasons.push(`line ${i + 1}: function ${f[1]} carries a pattern, and a server row is address-only: ${JSON.stringify(line)}`);
     }
   });
@@ -156,7 +156,7 @@ function requiredReasons(feed, table, exe, required) {
   if (table.builds.some((b) => b.cl === exe.cl)) return [];
   const missing = [
     ...[...required.fields].filter((k) => !feed.fields.some((r) => r.key === k && r.cl === exe.cl)).map((k) => `field ${k}`),
-    ...[...required.functions].filter((k) => !feed.functions.some((r) => r.key === k && r.cl === exe.cl && !r.absent)).map((k) => `function ${k}`),
+    ...[...required.functions].filter((k) => !feed.functions.some((r) => r.key === k && r.cl === exe.cl)).map((k) => `function ${k}`),
   ];
   return missing.map((m) => `${m}: no row for CL-${exe.cl}, and loader ${table.ref} needs it to run plugins on a server build it does not know`);
 }

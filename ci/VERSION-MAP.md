@@ -424,8 +424,10 @@ A file for a new server build is allowed when it meets rules 1 and 4. Nothing el
 fetches whatever signed server file is published, but it serves a row to the running exe only when the row
 is for that exe's build number, or when it has a pattern (`memory_scanner/version_map.cpp:962-1056`,
 `LookUp`). Rule 1 leaves no pattern and no other build's line, so the built-in CL-127004 rows and the file's
-rows never meet. A key the file has no row for behaves as it does with no file. The gate does not ask for
-every key of the built-in table: a new build can lack a few, and v1.27.0 treats a missing row the same way.
+rows never meet. The gate does not ask for every key of the built-in table: a new build can lack a few
+(the pipeline makes no row for `FHttpServerRequest::Verb` or `FTransform::Translation`), and v1.27.0 treats a
+key with no row as before. What does change is the server: with no file for its build a v1.27.0 server starts
+with its plugins off, and with a file that holds the required rows they run.
 
 **The base file carries every published line.** The pipeline keeps every line of the published server file
 (`published-base.mjs`, `preserve`). No server file is live yet, so a first live publish has no
