@@ -5,3 +5,8 @@
 FCrMinedResource
 # Not a reflected property: it resolves by the PDB's member name (the CL-127004 server PDB has it, 4 bytes at 0x0).
 FCrMinedResource::Count
+TClassMap<EClassRepNodeMapping>::Map
+FObjectKey::ObjectIndex
+FObjectKey::ObjectSerialNumber
+FMassEnemyHealthFragment::HP
+FMassEntityManager::ConstSharedFragmentsContainer
