@@ -882,7 +882,7 @@ test('attempt1 evidence: read-only on the dialog, no screenshot, only Steam and 
 test('relaunch: a load error or an early exit is a lost attempt, nothing else is', (t) => {
   const fn = launch.match(/^function Test-AttemptLost\b[\s\S]*?\n}\n/m)[0];
   const script = `$ErrorActionPreference = 'Stop'\n${fn}\n` +
-    "function A($le, $ex, $s) { [pscustomobject]@{ load_error = $le; exited_early = $ex; seconds = $s } }\n" +
+    "function A($le, $ex, $s) { [pscustomobject]@{ load_error = $le; exited_early = $ex; seconds = $s; dialog = $null; boot_finished_s = $null } }\n" +
     "'EARLY=' + (Test-AttemptLost (A $false $true 2) 60)\n" +
     "'EDGE=' + (Test-AttemptLost (A $false $true 59) 60)\n" +
     "'LATE=' + (Test-AttemptLost (A $false $true 60) 60)\n" +

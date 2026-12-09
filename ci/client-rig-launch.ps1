@@ -249,9 +249,9 @@ if ($Check) {
     if ((Find-GameDialog @($splash, $other, $hidden) @(20)) -ne $null) { throw 'a harmless window was taken for a dialog' }
     if ((Find-GameDialog @($steamErr) @(20)).Kind -ne 'load-error') { throw 'the Steam load error was not found' }
     if ((Find-GameDialog @($splash, $crash) @(20)).Kind -ne 'dialog') { throw 'the crash dialog was not found' }
-    if (-not (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 2 }) 60)) { throw 'a 2 s exit was not a lost attempt' }
+    if (-not (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 2; dialog = $null; boot_finished_s = $null }) 60)) { throw 'a 2 s exit was not a lost attempt' }
     if (-not (Test-AttemptLost ([pscustomobject]@{ load_error = $true; exited_early = $false; seconds = 200 }) 60)) { throw 'the load error was not a lost attempt' }
-    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 90 }) 60) { throw 'a late exit was taken for a lost attempt' }
+    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 90; dialog = $null; boot_finished_s = $null }) 60) { throw 'a late exit was taken for a lost attempt' }
     if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $false; seconds = 20 }) 60) { throw 'a running game was taken for a lost attempt' }
     if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 5; dialog = 'The game has crashed'; boot_finished_s = $null }) 60) { throw 'an exit after a dialog was taken for a lost attempt' }
     if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 50; dialog = $null; boot_finished_s = 48 }) 60) { throw 'a crash after the boot was taken for a lost attempt' }
