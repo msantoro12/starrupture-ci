@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkAutopilot, checkAutopilotSwitch, checkCandidateChange, checkCovered, checkIdentity, checkReleaseLimits, decide, expectedRefusals, holdFor, loaderRefusal, LIMITS, SDK_GLOBALS, servedDifference } from './decide.mjs';
+import { checkAutopilot, checkAutopilotSwitch, checkCandidateChange, checkCovered, checkIdentity, checkMergedAhead, checkReleaseLimits, decide, expectedRefusals, holdFor, loaderRefusal, LIMITS, SDK_GLOBALS, servedDifference } from './decide.mjs';
 import { addBuild, emit, emptyMap, exportFeed, parse, parseSignedFeedRows } from './version-map.mjs';
 import { nextSeq } from './vmap-sign.mjs';
 
@@ -1812,4 +1812,115 @@ test('the switch read right before signing ignores every field but the switch', 
   for (const bad of [null, [], 'x', 3]) assert.match(checkAutopilotSwitch(ok(bad)).error ?? '', /^autopilot: /);
   assert.match(checkAutopilotSwitch({ ok: false, error: 'cannot read' }).error, /^autopilot: cannot read/);
   assert.match(checkAutopilotSwitch(undefined).error, /^autopilot: /);
+});
+
+// merged_ahead (sr-watch's hand-dispatch input): rows merged into the loader's main before their first publish.
+test('merged_ahead: a run without it behaves as ever, and checkCovered lifts only the loader map with it', () => {
+  const served = vmap({ builds: [bld(127999, 'public 4242')] });
+  const none = vmap();
+  const run = (over = {}) => decide(base({ coverage: { buildid: '4242', loaderMap: served, publishedMap: none }, ...over }));
+  // Without the input, and with it false: the loader's header holding the CL holds the publish.
+  holds(run(), /the released loader version object map already holds CL-127999 \(build 4242\)/);
+  holds(run({ mergedAhead: false }), /the released loader version object map already holds CL-127999 \(build 4242\)/);
+  assert.deepEqual(run().notes.filter((n) => /merged_ahead/.test(n)), []);
+  assert.equal(run().mergedAhead, undefined);
+  assert.deepEqual(checkCovered({ cl: '127999', buildid: '4242', loaderMap: served, publishedMap: none }), ['the released loader version object map already holds CL-127999 (build 4242)']);
+  assert.deepEqual(checkCovered({ cl: '127999', buildid: '4242', loaderMap: served, publishedMap: none, mergedAhead: false }), ['the released loader version object map already holds CL-127999 (build 4242)']);
+  // checkCovered with it: the loader map no longer holds, the published map still does (also when both are the same object).
+  assert.deepEqual(checkCovered({ cl: '127999', buildid: '4242', loaderMap: served, publishedMap: none, mergedAhead: true }), []);
+  assert.deepEqual(checkCovered({ cl: '127999', buildid: '4242', loaderMap: served, publishedMap: served, mergedAhead: true }), ['the published version object map already holds CL-127999 (build 4242)']);
+  // An unreadable loader map still holds.
+  assert.match(checkCovered({ cl: '127999', loaderMap: { error: 'bad' }, mergedAhead: true }).join(), /could not be read: bad/);
+});
+
+test('merged_ahead: lifts the loader reason when neither the published map nor the history holds the CL', () => {
+  const served = vmap({ builds: [bld(127999, 'public 4242')] });
+  const none = vmap();
+  const coverage = { buildid: '4242', loaderMap: served, publishedMap: none };
+  const r = decide(base({ coverage, mergedAhead: true }));
+  assert.equal(r.decision, 'M');
+  assert.deepEqual(r.reasons, []);
+  assert.equal(r.mergedAhead, true);
+  assert.match(r.notes.join(' | '), /merged_ahead: the loader's version object map already held CL-127999 before its first publish; only that already-released reason was lifted/);
+  // Releases of other CLs, or of another repo, in the history do not count.
+  assert.equal(decide(base({ coverage, mergedAhead: true, history: hist(rel('127004'), rel('127999', 'ModLoaderServer')) })).decision, 'M');
+  // Nothing else is lifted: a failed gate, a disabled autopilot and the attempts limit still hold.
+  holds(decide(base({ coverage, mergedAhead: true, g1: ok({ ok: false }) })), /G1/);
+  holds(decide(base({ coverage, mergedAhead: true, autopilot: ok({ schema: 1, enabled: false, paths: ['M'] }) })), /disabled/);
+  holds(decide(base({ coverage, mergedAhead: true, g4: ok(aob([aobRow('SpawnActor', 'MISSING')])), history: ok({ releases: [], attempts: { 127999: 2 } }) })), /2 auto-fix attempts/);
+  // G3 stands: a CL that is not newer than the header's built CL is still held.
+  holds(decide(base({ coverage, mergedAhead: true, g3: ok({ ok: true, cl: '127999', previousCl: '127999' }) })), /G3: CL-127999 is not newer than CL-127999/);
+});
+
+test('merged_ahead: refused, with a reason, when the published map or the history holds the CL', () => {
+  const served = vmap({ builds: [bld(127999, 'public 4242')] });
+  const none = vmap();
+  // The published map holds the CL (or its build): refused, and the plain published reason stays.
+  const pub = decide(base({ coverage: { buildid: '4242', loaderMap: served, publishedMap: served }, mergedAhead: true }));
+  holds(pub, /merged_ahead refused: the published version object map already holds CL-127999 \(build 4242\)/);
+  holds(pub, /the published version object map already holds CL-127999/);
+  holds(decide(base({ coverage: { buildid: '4242', loaderMap: served, publishedMap: vmap({ builds: [bld(120000, 'public 4242')] }) }, mergedAhead: true })), /merged_ahead refused: the published version object map already holds/);
+  // The history holds a release of the CL (any seq): refused, and the loader reason stays too.
+  const coverage = { buildid: '4242', loaderMap: served, publishedMap: none };
+  for (const history of [hist(rel('127999')), hist(rel('127999', 'ModLoader', 1761900001))]) {
+    const h = decide(base({ coverage, mergedAhead: true, history }));
+    holds(h, /merged_ahead refused: the release history already holds a release of CL-127999; a second release needs a supersede/);
+    holds(h, /the released loader version object map already holds CL-127999/);
+    assert.equal(h.mergedAhead, undefined);
+  }
+  // A published map that was not given or cannot be read, or a history that cannot be read: refused.
+  holds(decide(base({ coverage: { buildid: '4242', loaderMap: served, publishedMap: null }, mergedAhead: true })), /merged_ahead: the published version object map was not read/);
+  holds(decide(base({ coverage: { buildid: '4242', loaderMap: served, publishedMap: { error: 'unreadable' } }, mergedAhead: true })), /merged_ahead: the published version object map could not be read: unreadable/);
+  holds(decide(base({ coverage, mergedAhead: true, history: { ok: false, error: 'cannot read h' } })), /merged_ahead: .*cannot read h/);
+});
+
+test('merged_ahead: only for an ordinary publishing run, never with a supersede, a test run, a first publish or a rehearsal', () => {
+  const served = vmap({ builds: [bld(127999, 'public 4242')] });
+  const coverage = { buildid: '4242', loaderMap: served, publishedMap: vmap() };
+  const only = /merged_ahead is only for an ordinary publishing run/;
+  for (const flag of ['testAutopilot', 'firstPublish', 'rehearsal']) holds(decide(base({ coverage, mergedAhead: true, [flag]: true })), only);
+  const history = hist(rel('127999', 'ModLoader', 1761900001));
+  holds(decide(base({ coverage, history, mergedAhead: true, supersede: { seq: '1761900001', liveSeq: '1761900001' } })), only);
+  // No version maps to judge (a run that cannot publish): not read as permission.
+  holds(decide(base({ mergedAhead: true })), only);
+  // Only a literal true asks for it.
+  holds(decide(base({ coverage, mergedAhead: 'true' })), /the released loader version object map already holds CL-127999/);
+});
+
+test('merged_ahead: checkMergedAhead names its refusals', () => {
+  const none = vmap();
+  const args = { historyLoaded: hist(), repo: 'ModLoader', cl: '127999', buildid: '4242', publishedMap: none };
+  assert.deepEqual(checkMergedAhead(args), { ok: true });
+  assert.match(checkMergedAhead({ ...args, publishedMap: vmap({ builds: [bld(127999)] }) }).error, /published version object map already holds CL-127999/);
+  assert.match(checkMergedAhead({ ...args, historyLoaded: hist(rel('127999')) }).error, /release history already holds a release of CL-127999/);
+  assert.match(checkMergedAhead({ ...args, publishedMap: null }).error, /was not read/);
+  assert.match(checkMergedAhead({ ...args, historyLoaded: undefined }).error, /merged_ahead:/);
+});
+
+test('cli: --merged-ahead is read from the flags; without it the same files hold', () => {
+  const s = idScratch();
+  const published = s.w('published.txt', K1_LF);
+  const loader = s.w('loader.h', LOADER_LF);
+  // The fixture's loader header holds CL-127004 (and 128786); the signed file holds 128786 and 130001: CL-127004 is merged ahead.
+  const g3 = { ok: true, cl: '127004', previousCl: '127003' };
+  const files = cliFiles({ g3, history: { releases: [], attempts: {} } });
+  const flags = ['--loader-header', loader, '--published', published, '--buildid', '4242'];
+  const plain = runCli(files, flags);
+  assert.equal(plain.status, 1);
+  assert.match(plain.out.reasons.join(' | '), /the released loader version object map already holds CL-127004/);
+  const lifted = runCli(files, [...flags, '--merged-ahead']);
+  assert.equal(lifted.status, 0, JSON.stringify(lifted.out));
+  assert.equal(lifted.out.decision, 'M');
+  assert.equal(lifted.out.mergedAhead, true);
+  // A history that holds the CL refuses it; so does a published file that holds the CL.
+  const held = runCli(cliFiles({ g3, history: { releases: [rel('127004')], attempts: {} } }), [...flags, '--merged-ahead']);
+  assert.equal(held.status, 1);
+  assert.match(held.out.reasons.join(' | '), /merged_ahead refused: the release history already holds a release of CL-127004/);
+  const pubHolds = runCli(cliFiles({ g3: { ok: true, cl: '128786', previousCl: '127004' }, history: { releases: [], attempts: {} } }), [...flags, '--merged-ahead']);
+  assert.equal(pubHolds.status, 1);
+  assert.match(pubHolds.out.reasons.join(' | '), /merged_ahead refused: the published version object map already holds CL-128786/);
+  // With a supersede it is a usage conflict, held.
+  const both = runCli(files, [...flags, '--merged-ahead', '--supersede', '1761900000']);
+  assert.equal(both.status, 1);
+  assert.match(both.out.reasons.join(' | '), /merged_ahead is only for an ordinary publishing run/);
 });
