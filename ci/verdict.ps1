@@ -764,7 +764,7 @@ function Invoke-ClientVerdict {
     # Layout: the loader's check of the SDK's class layouts against the running game.
     # A moved member is no fault when the loader's own compat report, judged by its contents,
     # holds only changes it can live with (Get-CompatJudgement): then it is a note.
-    $lay = First-Match $ml '\[LayoutCheck\] SDK CL \d+ against the game: (\d+) classes, (\d+) checked, (\d+) mismatched, (\d+) missing'
+    $lay = First-Match $ml '\[LayoutCheck\] (?:SDK|table) CL \d+ against the game: (\d+) classes, (\d+) checked, (\d+) mismatched, (\d+) missing'
     $layOk = $false; $layMoved = $false
     if ($lay -and $lay -match 'against the game: (\d+) classes, (\d+) checked, (\d+) mismatched, (\d+) missing') {
         $layMoved = [int]$Matches[3] -gt 0
