@@ -10,3 +10,4 @@ FObjectKey::ObjectIndex
 FObjectKey::ObjectSerialNumber
 FMassEnemyHealthFragment::HP
 FMassEntityManager::ConstSharedFragmentsContainer
+FHttpServerRequest::Verb

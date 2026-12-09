@@ -399,6 +399,7 @@ test('ci/server-extra-keys.txt: the gatherable keys, none of them in the gating 
     'FObjectKey::ObjectSerialNumber',
     'FMassEnemyHealthFragment::HP',
     'FMassEntityManager::ConstSharedFragmentsContainer',
+    'FHttpServerRequest::Verb',
   ]);
   const layout = new Set(read('ci', 'server-keys.txt').split('\n').map((l) => l.trim()));
   assert.ok(!lines.some((k) => layout.has(k)), 'an extra key does not gate');
