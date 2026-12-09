@@ -19,15 +19,16 @@
 #                     declared_features names it, or says null (a loader that does not write the dump yet). Not judged
 #                     by the verdict: a missing dump is no failure. The catalog leg of sr-client-check.yml reads it.
 #
-#   attempt1\         only when attempt 1 ended on that dialog (below): the loader's logs of that
+#   attempt1\         only when attempt 1 was lost to that dialog or an early exit (below): the loader's logs of that
 #                     attempt, the Steam client log lines of its time window, the tail of the
 #                     game's own log, a listing of its log and crash folders, and dialog.txt (the
 #                     text of the Steam and game windows). Evidence only: the verdict never reads it.
 #
 # Relaunch: the first launch in a client session can end on Steam's "Application load
-# error" dialog, which holds the process open with no timeout. That one dialog, and only
-# that, kills the game and launches it again, at most -MaxRelaunch times; every attempt is
-# recorded in boot.json. Any other failure is left as it is for the verdict. Before the
+# error" dialog, which holds the process open with no timeout, or the game process can be gone
+# within -EarlyExitSec of its start (any exit code, no dialog, boot not finished). Those two, and
+# only those, kill the game and launch it again, at most -MaxRelaunch times; every attempt is recorded in boot.json. Any other failure is
+# left as it is for the verdict. Before the
 # relaunch clears the loader's logs and the crash folders, attempt 1's are copied (see
 # Save-AttemptEvidence); that is read-only on the dialog: windows are enumerated and their
 # text read, nothing is clicked, sent a key or message, or closed. A capture that fails is
@@ -61,6 +62,8 @@ param(
     [int]$AttemptCapSec = 300,
     [int]$SettleSec = 60,
     [int]$MaxRelaunch = 2,
+    # A game process that is gone this soon after its start, with no dialog, is a lost attempt like the load error.
+    [int]$EarlyExitSec = 60,
     [string]$PayloadScript = '',
     [switch]$Check
 )
@@ -223,6 +226,13 @@ function Read-Shared([string]$path) {
     try { (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
 }
 
+# Whether an attempt is lost and the game should be launched again: it ended on Steam's load
+# error, or the process exited within $EarlySec s of its start with no dialog and before the boot
+# finished (a later crash is left for the verdict, which reads the last attempt only).
+function Test-AttemptLost($Attempt, [int]$EarlySec) {
+    [bool]($Attempt.load_error -or ($Attempt.exited_early -and $Attempt.seconds -lt $EarlySec -and -not $Attempt.dialog -and $null -eq $Attempt.boot_finished_s))
+}
+
 # The upload name of a declared-features dump: declared-features-<CL>.v1.txt, from its game_cl line, or $null
 # when the text has no valid game_cl (a CL has no leading zero and at most 10 digits).
 function Get-DeclaredFeaturesName([string]$Text) {
@@ -239,6 +249,12 @@ if ($Check) {
     if ((Find-GameDialog @($splash, $other, $hidden) @(20)) -ne $null) { throw 'a harmless window was taken for a dialog' }
     if ((Find-GameDialog @($steamErr) @(20)).Kind -ne 'load-error') { throw 'the Steam load error was not found' }
     if ((Find-GameDialog @($splash, $crash) @(20)).Kind -ne 'dialog') { throw 'the crash dialog was not found' }
+    if (-not (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 2; dialog = $null; boot_finished_s = $null }) 60)) { throw 'a 2 s exit was not a lost attempt' }
+    if (-not (Test-AttemptLost ([pscustomobject]@{ load_error = $true; exited_early = $false; seconds = 200 }) 60)) { throw 'the load error was not a lost attempt' }
+    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 90; dialog = $null; boot_finished_s = $null }) 60) { throw 'a late exit was taken for a lost attempt' }
+    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $false; seconds = 20 }) 60) { throw 'a running game was taken for a lost attempt' }
+    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 5; dialog = 'The game has crashed'; boot_finished_s = $null }) 60) { throw 'an exit after a dialog was taken for a lost attempt' }
+    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 50; dialog = $null; boot_finished_s = 48 }) 60) { throw 'a crash after the boot was taken for a lost attempt' }
     if ((Find-GameDialog @($crash) @(99)) -ne $null) { throw 'a dialog of another process counted' }
     if ((Find-GameDialog @('pid=10 visible=True class=#32770 title=[Steam Error] children=[Static=Something else]') @(20)) -ne $null) { throw 'another Steam error was taken for the load error' }
     $ini = New-IniText
@@ -567,7 +583,7 @@ function Reset-GameState {
     foreach ($d in $script:crashDirs) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } }
 }
 
-# ---- evidence of an attempt that ended on the Steam load error ---------------------------------
+# ---- evidence of an attempt that was lost to the Steam load error or an early exit ---------------------------------
 # Held in memory as read, written scrubbed by Write-AttemptEvidence once the persona is known.
 # Read-only: files are read, windows are enumerated and their text read. Nothing is clicked,
 # typed or sent to a window, and no window is closed.
@@ -803,10 +819,10 @@ function Invoke-Launch {
     for ($n = 1; $n -le (1 + $MaxRelaunch); $n++) {
         $last = Invoke-Attempt $n
         $attempts += , $last
-        if (-not $last.load_error -or $n -gt $MaxRelaunch) { break }
+        if (-not (Test-AttemptLost $last $EarlyExitSec) -or $n -gt $MaxRelaunch) { break }
         # The relaunch clears the loader's logs and the crash folders: keep attempt 1's first.
         if ($n -eq 1 -and -not $PayloadScript) { Save-AttemptEvidence $last }
-        Say "Steam Error (Application load error) on attempt ${n}: stopping the game and launching it again"
+        Say "Attempt ${n} lost ($($last.end)): stopping the game and launching it again"
         Stop-Game
     }
 

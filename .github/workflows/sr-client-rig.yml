@@ -31,8 +31,8 @@ name: SR client rig
 # taken from the logs reaches the console, the job summary or an upload before the leak
 # gate has passed: the verdict writes its text to files in out/, and the last step
 # publishes them. Only the scrubbed text logs and the verdict files are uploaded.
-# When attempt 1 ends on Steam's "Application load error" dialog and the game is launched
-# again, out/attempt1/ also holds what the launch kept of that attempt (the loader's logs,
+# When attempt 1 is lost (Steam's "Application load error" dialog or an early exit) and the
+# game is launched again, out/attempt1/ also holds what the launch kept of that attempt (the loader's logs,
 # the Steam client and game log lines of its time window, the dialog's text), scrubbed. It is
 # evidence only: the verdict does not read it. The leak gate reads it like everything under out/.
 # When the loader wrote its declared-features dump (ModLoader\Logs\declared-features.v1.txt), out/ also
