@@ -65,6 +65,10 @@
 //     release of this CL signed with it. It lifts the already-released reasons for that CL (the once-per-CL
 //     limit and the two checks above) and nothing else; the candidate must still change what is served
 //     (the `identity` subcommand), and every other gate and limit stands.
+//   --merged-ahead (a hand dispatch of sr-watch only): the hand recovery for rows merged into the loader's main
+//     before their first publish. It lifts the released loader's already-released reason for this CL and nothing
+//     else, and only when neither the published map nor the release history holds any release of the CL; if
+//     either does it is refused with a reason. Never with a supersede, a test run, a first publish or a rehearsal.
 //
 // --candidate (the unattended map-mode chain, which never publishes): a disabled
 // autopilot holds PUBLISHING only. The decision is still HOLD with the reason
@@ -171,7 +175,7 @@ function checkSimpleGate(name, loaded) {
 // notNewer, and decide() holds it unless the supersede passes its own checks. A CL older than previousCl holds as ever.
 // rehearsal: sr-watch's rehearsal re-runs the build the header already maps and publishes nothing live, so a CL
 // that equals previousCl (only that) passes.
-function checkG3(loaded, { firstPublish = false, supersede = false, rehearsal = false } = {}) {
+function checkG3(loaded, { firstPublish = false, supersede = false, rehearsal = false, mergedAhead = false } = {}) {
   const bad = checkEnvelope('G3', loaded);
   if (bad) return { error: bad };
   const v = loaded.value;
@@ -182,7 +186,7 @@ function checkG3(loaded, { firstPublish = false, supersede = false, rehearsal = 
   if (!bypass && Number(v.cl) <= Number(v.previousCl)) {
     const why = `G3: CL-${v.cl} is not newer than CL-${v.previousCl}`;
     if (rehearsal && Number(v.cl) === Number(v.previousCl)) return { cl: v.cl, proof: false };
-    if (supersede && Number(v.cl) === Number(v.previousCl)) return { cl: v.cl, proof: false, notNewer: why };
+    if ((supersede || mergedAhead) && Number(v.cl) === Number(v.previousCl)) return { cl: v.cl, proof: false, notNewer: why };
     return { error: why };
   }
   return { cl: v.cl, proof: v.proof === true };
@@ -524,6 +528,21 @@ export function checkSupersede({ historyLoaded, repo, cl, supersede, liveSeq }) 
   return { ok: true, seq };
 }
 
+// The owner's hand recovery for rows that were merged into the loader's main before their first publish (sr-watch's
+// merged_ahead input, a hand dispatch only): the loader's header already holds the CL, but nothing was ever served
+// for it. It is allowed only when neither the published version object map nor the release history holds any
+// release of this CL; if either does, it is refused (a second release of a CL is the supersede's job). A published
+// map that was not given or cannot be read refuses it too. Returns { ok: true } or { error }.
+export function checkMergedAhead({ historyLoaded, repo, cl, buildid, publishedMap }) {
+  if (publishedMap === null || publishedMap === undefined) return { error: 'merged_ahead: the published version object map was not read, so it cannot be shown that nothing was served for this CL' };
+  if (publishedMap.error) return { error: `merged_ahead: the published version object map could not be read: ${publishedMap.error}` };
+  if (holdsBuild(publishedMap, cl, buildid)) return { error: `merged_ahead refused: the published version object map already holds CL-${cl}${buildid ? ` (build ${buildid})` : ''}` };
+  const got = releasesOf(historyLoaded, repo);
+  if (got.error) return { error: `merged_ahead: ${got.error}` };
+  if (got.mine.some((r) => r.cl === String(cl))) return { error: `merged_ahead refused: the release history already holds a release of CL-${cl}; a second release needs a supersede` };
+  return { ok: true };
+}
+
 // Returns a list of reasons the release limits forbid a release of this CL.
 // secondRelease: a release of a CL that is already released is allowed (checkSupersede passed, or promote's
 // owner-dispatched roll-forward): only the one-release-per-CL limit is lifted, the others stand.
@@ -555,13 +574,14 @@ const holdsBuild = (map, cl, buildid) => (map.builds ?? []).some((b) => b.cl ===
 // Rows merged into main ahead of the feed publish therefore hold that CL's publish until a supersede or a later CL.
 // loaderMap and publishedMap are version-map.mjs's parse and parseFeed output, null when that map is not to be judged (a run that cannot publish, a first
 // publish) or { error } when it could not be read, which holds. secondRelease (checkSupersede passed) lifts
-// this "already released" reason for both maps, and only this one.
-export function checkCovered({ cl, buildid, loaderMap = null, publishedMap = null, secondRelease = false }) {
+// this "already released" reason for both maps, and only this one. mergedAhead (checkMergedAhead passed) lifts it
+// for the released loader's map alone: the published map still holds its CL as ever.
+export function checkCovered({ cl, buildid, loaderMap = null, publishedMap = null, secondRelease = false, mergedAhead = false }) {
   const reasons = [];
-  for (const [what, map] of [['the released loader', loaderMap], ['the published', publishedMap]]) {
+  for (const [what, map, liftedByMergedAhead] of [['the released loader', loaderMap, true], ['the published', publishedMap, false]]) {
     if (map === null || map === undefined) continue;
     if (map.error) reasons.push(`${what} version object map could not be read: ${map.error}`);
-    else if (!secondRelease && holdsBuild(map, cl, buildid)) reasons.push(`${what} version object map already holds CL-${cl}${buildid ? ` (build ${buildid})` : ''}`);
+    else if (!secondRelease && !(mergedAhead && liftedByMergedAhead) && holdsBuild(map, cl, buildid)) reasons.push(`${what} version object map already holds CL-${cl}${buildid ? ` (build ${buildid})` : ''}`);
   }
   return reasons;
 }
@@ -613,6 +633,7 @@ export function decide(inputs) {
   let disabled = false;
   let perPlugin = [];
   let supersedes = null;
+  let mergedAhead = false;
   const fail = (msg) => reasons.push(msg);
   // The facts of the DLLs the rig will run. Anything but a list of rows means none were read.
   const rigRows = inputs.rigPlugins?.ok === true && Array.isArray(inputs.rigPlugins.value?.plugins) ? inputs.rigPlugins.value.plugins : null;
@@ -639,6 +660,10 @@ export function decide(inputs) {
     if (inputs.rehearsal) {
       r.rehearsal = true;
       notes.push('rehearsal: the already-released checks were not applied; the version object map goes to the staging release only');
+    }
+    if (mergedAhead) {
+      r.mergedAhead = true;
+      notes.push(`merged_ahead: the loader's version object map already held CL-${cl} before its first publish; only that already-released reason was lifted (nothing was served or recorded for the CL)`);
     }
     if (supersedes !== null) {
       r.supersedes = supersedes;
@@ -675,6 +700,8 @@ export function decide(inputs) {
   if (inputs.rehearsal && (inputs.firstPublish || inputs.testAutopilot)) fail('a rehearsal is never a test run or a first publish');
   const supersedeGiven = inputs.supersede !== undefined && inputs.supersede !== null;
   if (supersedeGiven && (inputs.testAutopilot || inputs.firstPublish || inputs.rehearsal)) fail('a supersede is only for an ordinary publishing run, never a test run, a first publish or a rehearsal');
+  const mergedAheadGiven = inputs.mergedAhead === true;
+  if (mergedAheadGiven && (supersedeGiven || inputs.testAutopilot || inputs.firstPublish || inputs.rehearsal || inputs.coverage === undefined)) fail('merged_ahead is only for an ordinary publishing run, never with a supersede, a test run, a first publish or a rehearsal');
   const ap = inputs.firstPublish ? { enabled: true, paths: ['M'] } : checkAutopilot(inputs.autopilot);
   if (ap.error) fail(ap.error);
   else if (!ap.enabled && (inputs.testAutopilot || inputs.candidate)) disabled = true;
@@ -682,7 +709,7 @@ export function decide(inputs) {
 
   const g1 = checkSimpleGate('G1 compile', inputs.g1);
   const g2 = checkSimpleGate('G2 interface', inputs.g2);
-  const g3 = checkG3(inputs.g3, { firstPublish: inputs.firstPublish === true, supersede: supersedeGiven, rehearsal: inputs.rehearsal === true });
+  const g3 = checkG3(inputs.g3, { firstPublish: inputs.firstPublish === true, supersede: supersedeGiven, rehearsal: inputs.rehearsal === true, mergedAhead: mergedAheadGiven });
   const g4 = checkG4(inputs.g4);
   const g5 = checkG5(inputs.g5);
   const plugins = checkPlugins(inputs.plugins, new Set(Array.isArray(inputs.fields?.value?.rows) ? inputs.fields.value.rows : []), g3.cl);
@@ -752,8 +779,14 @@ export function decide(inputs) {
     if (s.error) fail(s.error);
     else supersedes = s.seq;
   }
-  // G3's own already-released hold (the loader's header maps this CL) is lifted by the same supersede and by nothing else.
-  if (g3.notNewer !== undefined && supersedes === null) fail(g3.notNewer);
+  // Rows merged ahead of their first publish: judged against the published map and the history; it lifts only the loader's covered reason.
+  if (mergedAheadGiven && inputs.coverage !== undefined && !supersedeGiven) {
+    const m = checkMergedAhead({ historyLoaded: inputs.history, repo: inputs.repo, cl: g3.cl, buildid: inputs.coverage.buildid, publishedMap: inputs.coverage.publishedMap });
+    if (m.error) fail(m.error);
+    else mergedAhead = true;
+  }
+  // G3's own already-released hold (the loader's header maps this CL) is lifted by the same supersede or by a merged_ahead that passed its checks, and by nothing else.
+  if (g3.notNewer !== undefined && supersedes === null && !mergedAhead) fail(g3.notNewer);
   checkReleaseLimits({
     historyLoaded: inputs.history, repo: inputs.repo, cl: g3.cl, path, secondRelease: supersedes !== null,
     proofRun: g3.proof === true, rehearsal: inputs.rehearsal === true,
@@ -762,7 +795,7 @@ export function decide(inputs) {
   // not released again. Given for a run that can publish only; a proof run, a rehearsal, a first publish and a test
   // run re-run a CL that is already covered, and none of them publishes to players.
   if (inputs.coverage !== undefined && g3.proof !== true && !inputs.rehearsal && !inputs.firstPublish && !inputs.testAutopilot) {
-    checkCovered({ cl: g3.cl, buildid: inputs.coverage.buildid, loaderMap: inputs.coverage.loaderMap, publishedMap: inputs.coverage.publishedMap, secondRelease: supersedes !== null }).forEach(fail);
+    checkCovered({ cl: g3.cl, buildid: inputs.coverage.buildid, loaderMap: inputs.coverage.loaderMap, publishedMap: inputs.coverage.publishedMap, secondRelease: supersedes !== null, mergedAhead }).forEach(fail);
   }
 
   if (reasons.length > 0) return out('HOLD', path, g3.cl);
@@ -888,17 +921,18 @@ function main() {
   let args;
   try {
     const argv = process.argv.slice(2);
-    args = parseArgs(argv.filter((a) => a !== '--test-autopilot' && a !== '--candidate' && a !== '--first-publish' && a !== '--rehearsal'));
+    args = parseArgs(argv.filter((a) => a !== '--test-autopilot' && a !== '--candidate' && a !== '--first-publish' && a !== '--rehearsal' && a !== '--merged-ahead'));
     args.testAutopilot = argv.includes('--test-autopilot');
     args.candidate = argv.includes('--candidate');
     args.firstPublish = argv.includes('--first-publish');
     args.rehearsal = argv.includes('--rehearsal');
+    args.mergedAhead = argv.includes('--merged-ahead');
     if (args['other-cl'] !== undefined) args.otherCl = otherClOf(args['other-cl']);
     if (args['other-unmapped'] !== undefined) args.otherUnmapped = otherUnmappedOf(args['other-unmapped']);
     checkBuildId(args);
     if (args.otherCl !== undefined && args.otherUnmapped !== undefined) throw new Error('--other-cl and --other-unmapped exclude each other');
   } catch (e) {
-    console.error(`${e.message}\nusage: decide.mjs --repo <name> --autopilot f --g1 f --g2 f --g3 f --g4 f --g5 f --plugins f [--fields f] --history f [--out f] [--other-cl n | --other-unmapped label] [--rig-plugins f] [--test-autopilot | --candidate] [--first-publish] [--rehearsal] [--loader-header f --published f [--buildid id]] [--supersede seq]`);
+    console.error(`${e.message}\nusage: decide.mjs --repo <name> --autopilot f --g1 f --g2 f --g3 f --g4 f --g5 f --plugins f [--fields f] --history f [--out f] [--other-cl n | --other-unmapped label] [--rig-plugins f] [--test-autopilot | --candidate] [--first-publish] [--rehearsal] [--merged-ahead] [--loader-header f --published f [--buildid id]] [--supersede seq]`);
     process.exit(2);
   }
   let result;
@@ -906,7 +940,7 @@ function main() {
     const maps = args['loader-header'] === undefined && args.published === undefined ? null : readMaps(args);
     const supersede = supersedeOf(args, maps ?? readMaps(args));
     result = decide({
-      repo: args.repo, testAutopilot: args.testAutopilot, candidate: args.candidate, firstPublish: args.firstPublish, rehearsal: args.rehearsal,
+      repo: args.repo, testAutopilot: args.testAutopilot, candidate: args.candidate, firstPublish: args.firstPublish, rehearsal: args.rehearsal, mergedAhead: args.mergedAhead,
       ...(maps === null ? {} : { coverage: { buildid: args.buildid, loaderMap: maps.loaderMap, publishedMap: maps.publishedMap } }),
       ...(supersede === undefined ? {} : { supersede }),
       autopilot: loadJson(args.autopilot),

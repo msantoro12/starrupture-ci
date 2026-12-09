@@ -1175,7 +1175,9 @@ stays: one release per CL (`maxReleasesPerClPerRepo`), the attempts limit (`maxA
 - **Covered.** A run that can publish is held when the released loader's header or the published version object
   map already holds the CL or the Steam build. "The released loader" means what the loader's main holds: the header
   is read at `loader_ref` (default StarRupture-ModLoader `main`), at the commit the run scanned, not at a release tag. Rows
-  merged into main ahead of the feed publish hold that CL's publish too (G3 already held the header's built CL).
+  merged into main ahead of the feed publish hold that CL's publish too (G3 already held the header's built CL). So the
+  order for a new build is: publish the feed first, then merge the rows to the loader's main. If the rows were merged
+  first, `merged_ahead` (below) is the hand recovery.
 - **A publish has to change what is served.** The candidate is compared with the published file
   (`decide.mjs identity`): no new build line, no new or changed row and none dropped means HOLD with that
   reason, so nothing is signed, staged or published and the seq does not move. A publish that does change
@@ -1274,6 +1276,25 @@ It is not `force`: force is the routine retry of a check and must never release 
   - When the branch's header already holds every row of the candidate, a supersede has no row to commit. It pushes an
     empty commit as the candidate branch (as a rehearsal does), so the candidate loader, the rig and the publish
     job still run on it. An ordinary run with nothing to push is still refused.
+
+#### Merged ahead: rows merged to the loader's main before the first publish
+
+If a CL's rows were merged to the loader's main before its first publish, the run holds ("the released loader version
+object map already holds CL-<n>") and a supersede cannot lift it, because no release of that CL exists to replace. The
+owner can dispatch `sr-watch.yml` with `merged_ahead` on. It runs the check on the public build as a forced run does.
+For the next build, publish first and merge after, and this input is not needed.
+
+- Only a hand dispatch sets it: the schedule never does, only the public leg takes it, and it is refused with a
+  rehearsal or a supersede. The actor rule is the supersede rule: admin or write permission, read from the API, and a
+  permission that cannot be read refuses it.
+- It lifts one thing: the released loader's header holding the CL. It applies only when neither the published version
+  map nor the history holds any release of that CL. If either does, the run is held with that reason (a second
+  release of a CL is a supersede). Published-map coverage, once per CL, "the candidate must change what is served",
+  the publish job's own check, the attempts limit and every gate stand.
+- The loader's header already holds the rows, so the candidate branch is an empty commit, as for a supersede
+  from a branch that holds every row.
+- The publish job signs a chain that used it only for a run that asked for it.
+- Agents dispatch it only on the owner's OK.
 
 #### Retry: start one CL's attempts again
 

@@ -62,6 +62,10 @@ on:
         description: 'Supersede: the seq of our own release that was bad, for a second release of the same CL (runs the check on the public build as a forced run). Empty for every ordinary run'
         type: string
         default: ''
+      merged_ahead:
+        description: 'Merged ahead: publish a CL whose rows were merged to the loader''s main before its first feed publish (runs the check on the public build as a forced run). Only when neither the published version map nor the history holds a release of that CL. Only on the owner''s OK. False for every ordinary run'
+        type: boolean
+        default: false
       loader_ref:
         description: 'Loader ref: the loader branch to read the header from instead of main, for a supersede (or the rehearsal of one) that must publish one row commit without the other unpublished header lines on main. Only with a supersede and no rehearsal, or with a rehearsal and no supersede. Empty for every ordinary run'
         type: string
@@ -148,6 +152,25 @@ jobs:
             *) echo "::error::a supersede needs admin or write permission on $GH_REPO; $ACTOR has '$perm'"; exit 2 ;;
           esac
 
+      # A merged_ahead is a hand dispatch, never with a rehearsal or a supersede; anything else stops here, before the poll.
+      # Same actor rule as a supersede: admin or write permission, read again from the API, and a permission that cannot be read refuses it.
+      - name: Refuse a malformed merged_ahead
+        if: ${{ inputs.merged_ahead == true }}
+        env:
+          SUPERSEDE: ${{ inputs.supersede }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          [ "$EVENT" = workflow_dispatch ] && [ "$REHEARSAL" != true ] && [ -z "$SUPERSEDE" ] \
+            || { echo "::error::merged_ahead is for a hand dispatch, never with a rehearsal or a second release"; exit 2; }
+          perm="$(gh api "repos/$GH_REPO/collaborators/$ACTOR/permission" --jq .permission)" \
+            || { echo "::error::cannot read the permission of $ACTOR on $GH_REPO, so merged_ahead is refused"; exit 2; }
+          case "$perm" in
+            admin|write) echo "merged_ahead: $ACTOR has $perm permission on $GH_REPO" ;;
+            *) echo "::error::merged_ahead needs admin or write permission on $GH_REPO; $ACTOR has '$perm'"; exit 2 ;;
+          esac
+
       # A loader_ref is a hand dispatch with a plain branch (or tag) name, and only with a supersede and no rehearsal, or with a
       # rehearsal and no supersede; anything else stops here, before the poll. The name is only checked for its characters
       # here: the called workflow checks it is a branch or tag of the loader repository (never a fork's, never a pull request).
@@ -198,7 +221,7 @@ jobs:
         if: steps.queue.outputs.newer != 'true'
         env:
           # A supersede or a retry runs the check on the public build Steam lists now, as a forced run does.
-          FORCE: ${{ inputs.force == true || inputs.supersede != '' || inputs.retry_cl != '' }}
+          FORCE: ${{ inputs.force == true || inputs.supersede != '' || inputs.retry_cl != '' || inputs.merged_ahead == true }}
           REHEARSAL: ${{ inputs.rehearsal }}
         run: |
           flags=()
@@ -221,7 +244,7 @@ jobs:
         id: pr
         if: steps.poll.outputs.changed == 'true' && inputs.rehearsal != true
         env:
-          FORCE: ${{ inputs.force == true || inputs.supersede != '' || inputs.retry_cl != '' }}
+          FORCE: ${{ inputs.force == true || inputs.supersede != '' || inputs.retry_cl != '' || inputs.merged_ahead == true }}
         run: |
           gh label create game-update --color D93F0B \
             --description 'Steam reported a new StarRupture build' --force
@@ -471,6 +494,8 @@ jobs:
       # Only a hand dispatch can name a release to supersede, and only the public leg publishes; the schedule
       # (and anything else) passes it empty.
       supersede: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.supersede || '' }}
+      # The same for merged_ahead: only a hand dispatch can set it, and only the public leg publishes.
+      merged_ahead: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.merged_ahead == true }}
       # The same for a retry: only a hand dispatch can name the CL, and only the public leg publishes.
       retry_cl: ${{ github.event_name == 'workflow_dispatch' && matrix.branch == 'public' && inputs.retry_cl || '' }}
       # The same for a loader ref: 'main' everywhere else (the check's own default, passed on purpose: an explicit empty string would replace it), so every ordinary run reads the loader's main. loader_repo is not passed.
