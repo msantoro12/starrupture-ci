@@ -826,9 +826,9 @@ test('leak gate, the rig\'s call: a secret-shaped value in an attempt1 file fail
   assert.equal(persona.status, 1, 'a persona the launch recorded fails the gate in attempt1');
 });
 
-test('attempt1 evidence: kept before the relaunch clears anything, only on the load error, never for the data extract', () => {
+test('attempt1 evidence: kept before the relaunch clears anything, only when an attempt is lost, never for the data extract', () => {
   const loop = launch.slice(launch.indexOf('$attempts = @()'), launch.indexOf('# Facts first, then the stop'));
-  // The relaunch rule itself is unchanged.
+  // The relaunch cap is unchanged; the lost-attempt check is Test-AttemptLost.
   assert.match(loop, /for \(\$n = 1; \$n -le \(1 \+ \$MaxRelaunch\); \$n\+\+\) \{\n {8}\$last = Invoke-Attempt \$n\n {8}\$attempts \+= , \$last\n {8}if \(-not \(Test-AttemptLost \$last \$EarlyExitSec\) -or \$n -gt \$MaxRelaunch\) \{ break \}\n/);
   assert.match(launch, /\[int\]\$MaxRelaunch = 2/);
   // The capture sits after that check and before Stop-Game (the relaunch's Reset-GameState clears the logs and crash folders).
@@ -887,7 +887,9 @@ test('relaunch: a load error or an early exit is a lost attempt, nothing else is
     "'EDGE=' + (Test-AttemptLost (A $false $true 59) 60)\n" +
     "'LATE=' + (Test-AttemptLost (A $false $true 60) 60)\n" +
     "'DIALOG=' + (Test-AttemptLost (A $true $false 200) 60)\n" +
-    "'ALIVE=' + (Test-AttemptLost (A $false $false 20) 60)";
+    "'ALIVE=' + (Test-AttemptLost (A $false $false 20) 60)\n" +
+    "'DLG=' + (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 5; dialog = 'x'; boot_finished_s = $null }) 60)\n" +
+    "'BOOTED=' + (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 50; dialog = $null; boot_finished_s = 48 }) 60)";
   let r = null;
   for (const exe of ['pwsh', 'powershell']) {
     r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
@@ -895,7 +897,7 @@ test('relaunch: a load error or an early exit is a lost attempt, nothing else is
   }
   if (!r || r.error) return t.skip('no PowerShell on this machine');
   assert.equal(r.status, 0, r.stderr);
-  for (const [k, v] of [['EARLY', 'True'], ['EDGE', 'True'], ['LATE', 'False'], ['DIALOG', 'True'], ['ALIVE', 'False']]) assert.match(r.stdout, new RegExp(`^${k}=${v}$`, 'm'));
+  for (const [k, v] of [['EARLY', 'True'], ['EDGE', 'True'], ['LATE', 'False'], ['DIALOG', 'True'], ['ALIVE', 'False'], ['DLG', 'False'], ['BOOTED', 'False']]) assert.match(r.stdout, new RegExp(`^${k}=${v}$`, 'm'));
   assert.match(launch, /\[int\]\$EarlyExitSec = 60/);
 });
 
