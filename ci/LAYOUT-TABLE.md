@@ -252,6 +252,10 @@ that moved). It is a report: it does not change the check's verdict. If the
 step fails (no plugin built, or the loader's table could not be fetched),
 there is no report for any component.
 
+A server table newer than the SDK comes from `tools/Update-LayoutTable-FromPdb.mjs` in the loader
+repo and carries `// layout-table-source: game PDB (tools/Update-LayoutTable-FromPdb.mjs), not the SDK`
+on line 2. CI does not make it again from the SDK; it checks that marker and the table order.
+
 ## Checking the stored layout against the SDK tables
 
 A public update takes its reference layout from the stored file of the build the plugins were built for
