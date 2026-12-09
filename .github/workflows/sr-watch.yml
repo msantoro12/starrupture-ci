@@ -317,6 +317,8 @@ jobs:
       # tests; unset here.
       - name: Alert on a stale game-update PR
         if: steps.pr.outputs.skip == 'true'
+        # An alert is not worth a stopped poll: a failure here is logged and detection and the chain carry on.
+        continue-on-error: true
         env:
           MATRIX: ${{ steps.poll.outputs.client_matrix }}
           SERVER_MATRIX: ${{ steps.poll.outputs.server_matrix }}
@@ -324,10 +326,14 @@ jobs:
           OWNER: msantoro12
         run: |
           set -euo pipefail
+          trap 'echo "::warning title=Stale-PR alert failed::the stale game-update PR check failed; the poll carries on"' ERR
           now="${NOW_EPOCH:-$(date -u +%s)}"
-          pr="$(gh pr list --state open --limit 100 --json number,headRefName,title,createdAt,commits,labels \
-            --jq '[.[] | select(.headRefName | startswith("game-update/"))][0] // empty')"
-          [ -n "$pr" ] || exit 0
+          # The list asks for two scalar fields only: commits and labels are nested connections, and a list of 100 PRs
+          # with them passes GitHub's 500,000-node GraphQL limit. The one PR found is then read on its own.
+          number="$(gh pr list --state open --limit 100 --json number,headRefName \
+            --jq '[.[] | select(.headRefName | startswith("game-update/"))][0].number // empty')"
+          [ -n "$number" ] || exit 0
+          pr="$(gh pr view "$number" --json number,createdAt,commits,labels)"
           stale="$(PR="$pr" NOW="$now" node -e '
             const e = process.env;
             const pr = JSON.parse(e.PR);
