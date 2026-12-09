@@ -163,7 +163,7 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           [ "$EVENT" = workflow_dispatch ] && [ "$REHEARSAL" != true ] && [ -z "$SUPERSEDE" ] \
-            || { echo "::error::merged_ahead is for a hand dispatch, with no rehearsal and no supersede"; exit 2; }
+            || { echo "::error::merged_ahead is for a hand dispatch, never with a rehearsal or a second release"; exit 2; }
           perm="$(gh api "repos/$GH_REPO/collaborators/$ACTOR/permission" --jq .permission)" \
             || { echo "::error::cannot read the permission of $ACTOR on $GH_REPO, so merged_ahead is refused"; exit 2; }
           case "$perm" in

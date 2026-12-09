@@ -5542,7 +5542,7 @@ test('merged_ahead (wiring): the check reads it only from a call made by sr-watc
   assert.equal(run({ PUBLISH_RUN: 'false' }).status, 2, 'a run that cannot publish');
   assert.equal(run({ INPUT_SUPERSEDE: '1763500000' }).status, 2, 'with a supersede');
   // The decide call passes the flag only for a publishing run that is the recovery; the identity calls take none.
-  const decideRun = runOf(job('map-mode'), 'Decide');
+  const decideRun = runOf(job('map-mode'), 'Decide, export, sign, stage and plan the promotion');
   assert.match(decideRun, /if \[ "\$MERGED_AHEAD" = true \]; then sup_flag\+=\(--merged-ahead\); fi/);
   assert.ok(!/--merged-ahead/.test(job('publish').replace(/disagree on merged_ahead/g, '')), 'the publish job passes no flag to decide');
   assert.ok(!/identity[^\n]*--merged-ahead/.test(readFileSync(join(WORKFLOWS, 'sr-client-check.yml'), 'utf8')), 'the identity check takes none');

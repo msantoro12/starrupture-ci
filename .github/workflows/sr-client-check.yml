@@ -3686,7 +3686,7 @@ jobs:
             if ((d.rehearsal === true) !== (process.env.REHEARSAL === "true")) { console.error("::error::the chain and this run disagree on rehearsal; refusing to sign it"); process.exit(2); }
             // And for a supersede: a chain that lifted the already-released checks is signed only by the run that asked for it, with the same seq named.
             if ((d.supersedes === undefined ? "" : String(d.supersedes)) !== (process.env.SUPERSEDE ?? "")) { console.error("::error::the chain and this run disagree on the supersede; refusing to sign it"); process.exit(2); }
-            // And for merged_ahead: a chain that lifted the loader's already-released reason is signed only by the run that asked for it.
+            // And for merged_ahead: a chain that lifted the already-released reason of the loader header is signed only by the run that asked for it.
             if ((d.mergedAhead === true) !== (process.env.MERGED_AHEAD === "true")) { console.error("::error::the chain and this run disagree on merged_ahead; refusing to sign it"); process.exit(2); }
           '
 
