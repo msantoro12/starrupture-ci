@@ -26,8 +26,10 @@
 #
 # Relaunch: the first launch in a client session can end on Steam's "Application load
 # error" dialog, which holds the process open with no timeout. That one dialog, and only
-# that, kills the game and launches it again, at most -MaxRelaunch times; every attempt is
-# recorded in boot.json. Any other failure is left as it is for the verdict. Before the
+# that, and a game process that is gone within -EarlyExitSec of its start (any exit code, no
+# dialog: a fresh client session can end the first launch that way), kill the game and launch it
+# again, at most -MaxRelaunch times; every attempt is recorded in boot.json. Any other failure is
+# left as it is for the verdict. Before the
 # relaunch clears the loader's logs and the crash folders, attempt 1's are copied (see
 # Save-AttemptEvidence); that is read-only on the dialog: windows are enumerated and their
 # text read, nothing is clicked, sent a key or message, or closed. A capture that fails is
@@ -61,6 +63,8 @@ param(
     [int]$AttemptCapSec = 300,
     [int]$SettleSec = 60,
     [int]$MaxRelaunch = 2,
+    # A game process that is gone this soon after its start, with no dialog, is a lost attempt like the load error.
+    [int]$EarlyExitSec = 60,
     [string]$PayloadScript = '',
     [switch]$Check
 )
@@ -239,6 +243,10 @@ if ($Check) {
     if ((Find-GameDialog @($splash, $other, $hidden) @(20)) -ne $null) { throw 'a harmless window was taken for a dialog' }
     if ((Find-GameDialog @($steamErr) @(20)).Kind -ne 'load-error') { throw 'the Steam load error was not found' }
     if ((Find-GameDialog @($splash, $crash) @(20)).Kind -ne 'dialog') { throw 'the crash dialog was not found' }
+    if (-not (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 2 }) 60)) { throw 'a 2 s exit was not a lost attempt' }
+    if (-not (Test-AttemptLost ([pscustomobject]@{ load_error = $true; exited_early = $false; seconds = 200 }) 60)) { throw 'the load error was not a lost attempt' }
+    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $true; seconds = 90 }) 60) { throw 'a late exit was taken for a lost attempt' }
+    if (Test-AttemptLost ([pscustomobject]@{ load_error = $false; exited_early = $false; seconds = 20 }) 60) { throw 'a running game was taken for a lost attempt' }
     if ((Find-GameDialog @($crash) @(99)) -ne $null) { throw 'a dialog of another process counted' }
     if ((Find-GameDialog @('pid=10 visible=True class=#32770 title=[Steam Error] children=[Static=Something else]') @(20)) -ne $null) { throw 'another Steam error was taken for the load error' }
     $ini = New-IniText
@@ -687,6 +695,12 @@ function Stop-Game {
     Start-Sleep -Seconds 5
 }
 
+# Whether an attempt is lost and the game should be launched again: it ended on Steam's load
+# error, or the process exited within $EarlySec s of its start (the dialog case never reaches that exit).
+function Test-AttemptLost($Attempt, [int]$EarlySec) {
+    [bool]($Attempt.load_error -or ($Attempt.exited_early -and $Attempt.seconds -lt $EarlySec))
+}
+
 # One launch, watched until the boot has settled, the game is gone, a dialog stops it or the
 # cap runs out. Returns the facts boot.json holds.
 function Invoke-Attempt([int]$Number) {
@@ -803,10 +817,10 @@ function Invoke-Launch {
     for ($n = 1; $n -le (1 + $MaxRelaunch); $n++) {
         $last = Invoke-Attempt $n
         $attempts += , $last
-        if (-not $last.load_error -or $n -gt $MaxRelaunch) { break }
+        if (-not (Test-AttemptLost $last $EarlyExitSec) -or $n -gt $MaxRelaunch) { break }
         # The relaunch clears the loader's logs and the crash folders: keep attempt 1's first.
         if ($n -eq 1 -and -not $PayloadScript) { Save-AttemptEvidence $last }
-        Say "Steam Error (Application load error) on attempt ${n}: stopping the game and launching it again"
+        Say "Attempt ${n} lost ($($last.end)): stopping the game and launching it again"
         Stop-Game
     }
 

@@ -829,7 +829,7 @@ test('leak gate, the rig\'s call: a secret-shaped value in an attempt1 file fail
 test('attempt1 evidence: kept before the relaunch clears anything, only on the load error, never for the data extract', () => {
   const loop = launch.slice(launch.indexOf('$attempts = @()'), launch.indexOf('# Facts first, then the stop'));
   // The relaunch rule itself is unchanged.
-  assert.match(loop, /for \(\$n = 1; \$n -le \(1 \+ \$MaxRelaunch\); \$n\+\+\) \{\n {8}\$last = Invoke-Attempt \$n\n {8}\$attempts \+= , \$last\n {8}if \(-not \$last\.load_error -or \$n -gt \$MaxRelaunch\) \{ break \}\n/);
+  assert.match(loop, /for \(\$n = 1; \$n -le \(1 \+ \$MaxRelaunch\); \$n\+\+\) \{\n {8}\$last = Invoke-Attempt \$n\n {8}\$attempts \+= , \$last\n {8}if \(-not \(Test-AttemptLost \$last \$EarlyExitSec\) -or \$n -gt \$MaxRelaunch\) \{ break \}\n/);
   assert.match(launch, /\[int\]\$MaxRelaunch = 2/);
   // The capture sits after that check and before Stop-Game (the relaunch's Reset-GameState clears the logs and crash folders).
   const save = loop.indexOf('Save-AttemptEvidence $last');
@@ -877,6 +877,26 @@ test('attempt1 evidence: read-only on the dialog, no screenshot, only Steam and 
   // The Steam logs: an allowlist that leaves connection_log out.
   assert.match(code, /\$steamEvidenceLogs = @\('content_log\.txt', 'console_log\.txt', 'bootstrap_log\.txt', 'compat_log\.txt', 'gameprocess_log\.txt'\)/);
   assert.ok(!/connection_log/.test(code), 'the connection log is not kept');
+});
+
+test('relaunch: a load error or an early exit is a lost attempt, nothing else is', (t) => {
+  const fn = launch.match(/^function Test-AttemptLost\b[\s\S]*?\n}\n/m)[0];
+  const script = `$ErrorActionPreference = 'Stop'\n${fn}\n` +
+    "function A($le, $ex, $s) { [pscustomobject]@{ load_error = $le; exited_early = $ex; seconds = $s } }\n" +
+    "'EARLY=' + (Test-AttemptLost (A $false $true 2) 60)\n" +
+    "'EDGE=' + (Test-AttemptLost (A $false $true 59) 60)\n" +
+    "'LATE=' + (Test-AttemptLost (A $false $true 60) 60)\n" +
+    "'DIALOG=' + (Test-AttemptLost (A $true $false 200) 60)\n" +
+    "'ALIVE=' + (Test-AttemptLost (A $false $false 20) 60)";
+  let r = null;
+  for (const exe of ['pwsh', 'powershell']) {
+    r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+    if (!r.error) break;
+  }
+  if (!r || r.error) return t.skip('no PowerShell on this machine');
+  assert.equal(r.status, 0, r.stderr);
+  for (const [k, v] of [['EARLY', 'True'], ['EDGE', 'True'], ['LATE', 'False'], ['DIALOG', 'True'], ['ALIVE', 'False']]) assert.match(r.stdout, new RegExp(`^${k}=${v}$`, 'm'));
+  assert.match(launch, /\[int\]\$EarlyExitSec = 60/);
 });
 
 test('attempt1 evidence: the helpers that cut the logs', (t) => {
