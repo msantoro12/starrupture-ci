@@ -3321,7 +3321,7 @@ test('proof_run: a dispatch input only; sr-watch cannot set it; it never publish
   // The push: the run-suffixed name only.
   const push = job('push-loader');
   assert.match(push, /\n {6}PROOF: \$\{\{ inputs\.proof_run == true \|\| inputs\.rehearsal == true \|\| needs\.map-mode\.outputs\.first_publish == 'true' \}\}\n/);
-  assert.ok(runOf(push, 'Commit the header and push the branch').includes('--run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
+  assert.ok(runOf(push, 'Commit the header and push the branch').includes('--run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL" --supersede "$SUPERSEDE" --merged-ahead "$MERGED_AHEAD")'));
   // The rest of the chain runs for it as for the unattended chain: nothing else keys on proof_run.
   for (const name of ['push-loader', 'candidate-loader', 'rig-branch', 'rig-other', 'feed-plan', 'feed-loader', 'rig-feed', 'feed-gate', 'rig-gate']) assert.ok(!jobIf(name).includes('proof_run'), name);
 });
@@ -4508,7 +4508,7 @@ test('rehearsal: the hold skip is conditioned on the input, on public, map mode 
   assert.equal(wf.match(/--rehearsal/g)?.length, 2, 'the decide flag line and the push-loader one');
   // push-loader's empty commit is for the same runs only: a rehearsal called by sr-watch.
   const pushEnv = job('push-loader').match(/\n {6}REHEARSAL: (\$\{\{ .* \}\})\n/)?.[1];
-  assert.ok(pushEnv && job('push-loader').includes('--rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
+  assert.ok(pushEnv && job('push-loader').includes('--rehearsal "$REHEARSAL" --supersede "$SUPERSEDE" --merged-ahead "$MERGED_AHEAD")'));
   assert.equal(evalExpr(pushEnv, ctx()), true);
   assert.equal(evalExpr(pushEnv, ctx({ rehearsal: false })), false);
   assert.equal(evalExpr(pushEnv, ctx({}, 'msantoro12/starrupture-ci/.github/workflows/sr-client-check.yml@refs/heads/main')), false);
@@ -4690,7 +4690,7 @@ test('supersede (wiring): no watch code path sets it; only the dispatch input re
     assert.ok(!/supersede/i.test(readFileSync(join(WORKFLOWS, f), 'utf8')), `${f} does not pass or read it`);
   }
   // A supersede is not a force: force stays the routine retry and carries no supersede.
-  assert.match(watch, /FORCE: \$\{\{ inputs\.force == true \|\| inputs\.supersede != '' \|\| inputs\.retry_cl != '' \}\}/, 'a supersede or a retry forces the poll, never the other way round');
+  assert.match(watch, /FORCE: \$\{\{ inputs\.force == true \|\| inputs\.supersede != '' \|\| inputs\.retry_cl != '' \|\| inputs\.merged_ahead == true \}\}/, 'a supersede, a retry or a merged_ahead forces the poll, never the other way round');
   assert.ok(!/supersede: \$\{\{[^}]*inputs\.force/.test(watch), 'force never becomes a supersede');
 });
 
@@ -5486,7 +5486,7 @@ test('loader_ref (chain): the check reads the header, the base, the identity and
   // push-loader: the empty commit of a supersede is for a call made by sr-watch with a supersede, and for nothing else.
   const push = job('push-loader');
   const env = push.match(/\n {6}SUPERSEDE: (\$\{\{ .* \}\})\n/)?.[1];
-  assert.ok(env && push.includes('--rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")'));
+  assert.ok(env && push.includes('--rehearsal "$REHEARSAL" --supersede "$SUPERSEDE" --merged-ahead "$MERGED_AHEAD")'));
   const NOT_WATCH = 'o/r/.github/workflows/other.yml@refs/heads/main';
   const ctx = (inputs = {}, workflow_ref = 'o/r/.github/workflows/sr-watch.yml@refs/heads/main') => ({ needs: {}, inputs: { supersede: '1763500000', ...inputs }, github: { workflow_ref } });
   assert.equal(evalExpr(env, ctx()), true);
@@ -5495,4 +5495,98 @@ test('loader_ref (chain): the check reads the header, the base, the identity and
   assert.equal(evalExpr(env, ctx({ supersede: '', rehearsal: true })), false, 'a rehearsal has its own');
   // The proof rule is untouched: a supersede does not make the run a proof run.
   assert.match(push, /\n {6}PROOF: \$\{\{ inputs\.proof_run == true \|\| inputs\.rehearsal == true \|\| needs\.map-mode\.outputs\.first_publish == 'true' \}\}\n/);
+});
+
+// ------------------------------------------------------------ merged_ahead: the hand recovery for rows merged before their first publish
+
+const watchMergedAhead = (event, branch, input) => {
+  const expr = watch.match(/\n {6}merged_ahead: \$\{\{ (.*) \}\}\n/)[1];
+  return new Function('github', 'matrix', 'inputs', `return (${expr.replace(/!=/g, '!==').replace(/([^=!<>])==(?!=)/g, '$1===')});`)({ event_name: event }, { branch }, { merged_ahead: input });
+};
+
+test('merged_ahead (wiring): a boolean dispatch input of sr-watch only; only a hand dispatch on the public leg passes it', () => {
+  assert.match(watch, /\n {6}merged_ahead:\n {8}description: [^\n]+\n {8}type: boolean\n {8}default: false\n/, 'sr-watch dispatch input');
+  assert.match(call, /\n {6}merged_ahead:\n[\s\S]*?type: boolean\n[\s\S]*?default: false/, 'the check takes it as a call input');
+  assert.ok(!/\n {6}merged_ahead:/.test(dispatch), 'the check has no dispatch input of its own: a hand run of the check cannot set it');
+  assert.equal(watchMergedAhead('workflow_dispatch', 'public', true), true);
+  assert.equal(watchMergedAhead('workflow_dispatch', 'public_test_branch', true), false, 'only the public leg publishes');
+  assert.equal(watchMergedAhead('schedule', 'public', false), false, 'the cron path');
+  assert.equal(watchMergedAhead('schedule', 'public', true), false, 'even if a value reached a scheduled run');
+  assert.equal(watchMergedAhead('workflow_dispatch', 'public', false), false, 'a dispatch without it');
+});
+
+test('merged_ahead (wiring): it is never written as an output, and no other workflow file touches it', () => {
+  assert.ok(!nonComment(watch).some((l) => /merged_ahead/i.test(l) && />>\s*"?\$\{?GITHUB_(OUTPUT|ENV)/.test(l)), 'no step writes it as an output or environment value');
+  for (const f of readdirSync(WORKFLOWS)) {
+    if (f === 'sr-watch.yml' || f === 'sr-client-check.yml') continue;
+    assert.ok(!/merged_ahead/i.test(readFileSync(join(WORKFLOWS, f), 'utf8')), `${f} does not pass or read it`);
+  }
+  // It forces the poll as a supersede does, and nothing else.
+  assert.match(watch, /FORCE: \$\{\{ inputs\.force == true \|\| inputs\.supersede != '' \|\| inputs\.retry_cl != '' \|\| inputs\.merged_ahead == true \}\}/);
+  assert.ok(!/merged_ahead: \$\{\{[^}]*inputs\.force/.test(watch), 'force never becomes merged_ahead');
+});
+
+test('merged_ahead (wiring): the check reads it only from a call made by sr-watch; the decide call, the sign check and the push read it the same way', { skip: !bash }, () => {
+  for (const j of ['map-mode', 'publish', 'push-loader']) {
+    const m = job(j).match(/\n {6}MERGED_AHEAD: (\$\{\{ .* \}\})\n/);
+    assert.ok(m, `${j} reads MERGED_AHEAD`);
+    assert.equal(evalExpr(m[1], { needs: {}, inputs: { merged_ahead: true } }), true, `${j}: from sr-watch`);
+    assert.equal(evalExpr(m[1], { needs: {}, inputs: { merged_ahead: true }, github: { workflow_ref: 'o/r/.github/workflows/other.yml@refs/heads/main' } }), false, `${j}: from anywhere else`);
+    assert.equal(evalExpr(m[1], { needs: {}, inputs: { merged_ahead: false } }), false, `${j}: off stays off`);
+  }
+  assert.match(step(job('map-mode'), 'Refuse a merged_ahead that is not one'), /\n {8}if: \$\{\{ inputs\.merged_ahead == true \}\}\n/);
+  const refuse = runOf(job('map-mode'), 'Refuse a merged_ahead that is not one');
+  const run = (env) => sh(refuse, mkdtempSync(join(tmpdir(), 'ma-refuse-')), { MERGED_AHEAD: 'true', INPUT_MERGED_AHEAD: 'true', PUBLISH_RUN: 'true', INPUT_SUPERSEDE: '', ...env });
+  assert.equal(run({}).status, 0, 'a publishing call from sr-watch');
+  assert.equal(run({ MERGED_AHEAD: 'false' }).status, 2, 'a call from anywhere but sr-watch');
+  assert.equal(run({ PUBLISH_RUN: 'false' }).status, 2, 'a run that cannot publish');
+  assert.equal(run({ INPUT_SUPERSEDE: '1763500000' }).status, 2, 'with a supersede');
+  // The decide call passes the flag only for a publishing run that is the recovery; the identity calls take none.
+  const decideRun = runOf(job('map-mode'), 'Decide');
+  assert.match(decideRun, /if \[ "\$MERGED_AHEAD" = true \]; then sup_flag\+=\(--merged-ahead\); fi/);
+  assert.ok(!/--merged-ahead/.test(job('publish').replace(/disagree on merged_ahead/g, '')), 'the publish job passes no flag to decide');
+  assert.ok(!/identity[^\n]*--merged-ahead/.test(readFileSync(join(WORKFLOWS, 'sr-client-check.yml'), 'utf8')), 'the identity check takes none');
+});
+
+test('merged_ahead (publish job): a chain that lifted the loader reason is signed only by a run that asked for it', { skip: !bash }, () => {
+  const signStep = job('publish').match(/process\.env\.MERGED_AHEAD === "true"/);
+  assert.ok(signStep, 'the sign check compares the chain with this run');
+  assert.match(job('publish'), /the chain and this run disagree on merged_ahead; refusing to sign it/);
+});
+
+test('merged_ahead (watch): the dispatching actor needs admin or write permission, read from the API; it is a hand dispatch with no rehearsal and no supersede', { skip: !bash }, () => {
+  const stepName = 'Refuse a malformed merged_ahead';
+  assert.match(step(poll, stepName), /\n {8}if: \$\{\{ inputs\.merged_ahead == true \}\}\n/);
+  assert.match(step(poll, stepName), /\n {10}ACTOR: \$\{\{ github\.actor \}\}\n/);
+  const run = (perm, env = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'watch-ma-actor-'));
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/bash
+printf 'gh %s\\n' "$*" >> calls.log
+[ "$PERM" = unreadable ] && { echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1; }
+echo "$PERM"
+`);
+    chmodSync(join(dir, 'bin', 'gh'), 0o755);
+    const r = sh(runOf(poll, stepName), dir, { PATH: join(dir, 'bin') + delimiter + process.env.PATH, GH_REPO: 'o/r', ACTOR: 'someone', PERM: perm, SUPERSEDE: '', REHEARSAL: 'false', EVENT: 'workflow_dispatch', ...env });
+    return { r, calls: existsSync(join(dir, 'calls.log')) ? readFileSync(join(dir, 'calls.log'), 'utf8') : '' };
+  };
+  for (const perm of ['admin', 'write']) {
+    const ok = run(perm);
+    assert.equal(ok.r.status, 0, ok.r.stdout + ok.r.stderr);
+    assert.equal(ok.calls, 'gh api repos/o/r/collaborators/someone/permission --jq .permission\n');
+  }
+  for (const perm of ['read', 'none', '']) {
+    const no = run(perm);
+    assert.equal(no.r.status, 2, perm);
+    assert.match(no.r.stdout, /::error::merged_ahead needs admin or write permission on o\/r; someone has '/);
+  }
+  const unreadable = run('unreadable');
+  assert.equal(unreadable.r.status, 2);
+  assert.match(unreadable.r.stdout, /::error::cannot read the permission of someone on o\/r, so merged_ahead is refused/);
+  // the shape checks come first and never reach the API: a schedule, a rehearsal, a supersede
+  for (const env of [{ EVENT: 'schedule' }, { REHEARSAL: 'true' }, { SUPERSEDE: '1763500000' }]) {
+    const bad = run('admin', env);
+    assert.equal(bad.r.status, 2, JSON.stringify(env));
+    assert.equal(bad.calls, '');
+  }
 });

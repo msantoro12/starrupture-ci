@@ -139,6 +139,10 @@ on:
         description: 'Supersede (only sr-watch passes it, from its hand-dispatched supersede input; empty otherwise): the seq of our own release being replaced by a second release of the same CL. Lifts the already-released checks only; the new version object map must still change what is served (needs public, map_mode and publish)'
         type: string
         default: ''
+      merged_ahead:
+        description: 'Merged ahead (only sr-watch passes it, from its hand-dispatched merged_ahead input; false otherwise): the loader''s main already holds this CL''s rows although nothing was ever published for it. Lifts only the released loader''s already-released reason, and only when neither the published version object map nor the history holds the CL'
+        type: boolean
+        default: false
       retry_cl:
         description: 'Retry (only sr-watch passes it, from its hand-dispatched retry_cl input; empty otherwise): one CL whose count of rejected auto-fix attempts starts again from zero. Lifts no other check (needs public, map_mode and publish)'
         type: string
@@ -2857,6 +2861,10 @@ jobs:
       # other run, whatever the input says: only a call from sr-watch.yml is read, and the refusal step below stops any other.
       SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.supersede || '' }}
       INPUT_SUPERSEDE: ${{ inputs.supersede }}
+      # The hand recovery for rows merged ahead of their first publish (sr-watch's merged_ahead input, from a hand dispatch only): read like
+      # SUPERSEDE, and the refusal step below stops any other call.
+      MERGED_AHEAD: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.merged_ahead == true }}
+      INPUT_MERGED_AHEAD: ${{ inputs.merged_ahead == true }}
       # The CL whose attempt count restarts (sr-watch's retry_cl input, from a hand dispatch only): read like SUPERSEDE, and the
       # refusal step below stops any other call. ACTOR is who started the run, for the line that records it.
       RETRY_CL: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.retry_cl || '' }}
@@ -2870,6 +2878,14 @@ jobs:
         run: |
           [ "$SUPERSEDE" = "$INPUT_SUPERSEDE" ] && [ "$PUBLISH_RUN" = true ] && [[ "$SUPERSEDE" =~ ^[1-9][0-9]{0,15}$ ]] \
             || { echo "::error::a supersede needs a call from sr-watch, branch public, map_mode and publish on (no test, proof, rehearsal or first publish), and the seq of the release it replaces"; exit 2; }
+
+      # A merged_ahead that is not one (a call from anywhere but sr-watch, a run that cannot publish, one with a supersede) stops here:
+      # it is never run as an ordinary release.
+      - name: Refuse a merged_ahead that is not one
+        if: ${{ inputs.merged_ahead == true }}
+        run: |
+          [ "$MERGED_AHEAD" = "$INPUT_MERGED_AHEAD" ] && [ "$PUBLISH_RUN" = true ] && [ -z "$INPUT_SUPERSEDE" ] \
+            || { echo "::error::merged_ahead needs a call from sr-watch, branch public, map_mode and publish on (no test, proof, rehearsal or first publish), and no supersede"; exit 2; }
 
       # A retry that is not one (a call from anywhere but sr-watch, a run that cannot publish, a value that is not a CL) stops here.
       - name: Refuse a retry that is not one
@@ -3382,6 +3398,7 @@ jobs:
             cover_flag=(--loader-header loader-header.released.h --buildid "$buildid")
             if [ -f published/version-map-client.v1.txt ]; then cover_flag+=(--published published/version-map-client.v1.txt); fi
             if [ -n "$SUPERSEDE" ]; then sup_flag=(--supersede "$SUPERSEDE"); fi
+            if [ "$MERGED_AHEAD" = true ]; then sup_flag+=(--merged-ahead); fi
           fi
           d=0
           node tool/ci/decide.mjs --repo ModLoader --autopilot tool/state/autopilot.json \
@@ -3628,6 +3645,8 @@ jobs:
       REHEARSAL: ${{ inputs.rehearsal == true }}
       # The seq a second release replaces (see map-mode's SUPERSEDE): only a call from sr-watch.yml is read; the chain's decision must carry the same one.
       SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.supersede || '' }}
+      # The merged_ahead recovery (see map-mode's MERGED_AHEAD): the chain's decision must carry the same mark.
+      MERGED_AHEAD: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.merged_ahead == true }}
       # The CL whose attempt count restarted for this run (see map-mode's RETRY_CL): written to the live history with the release.
       RETRY_CL: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.retry_cl || '' }}
       ACTOR: ${{ github.actor }}
@@ -3667,6 +3686,8 @@ jobs:
             if ((d.rehearsal === true) !== (process.env.REHEARSAL === "true")) { console.error("::error::the chain and this run disagree on rehearsal; refusing to sign it"); process.exit(2); }
             // And for a supersede: a chain that lifted the already-released checks is signed only by the run that asked for it, with the same seq named.
             if ((d.supersedes === undefined ? "" : String(d.supersedes)) !== (process.env.SUPERSEDE ?? "")) { console.error("::error::the chain and this run disagree on the supersede; refusing to sign it"); process.exit(2); }
+            // And for merged_ahead: a chain that lifted the loader's already-released reason is signed only by the run that asked for it.
+            if ((d.mergedAhead === true) !== (process.env.MERGED_AHEAD === "true")) { console.error("::error::the chain and this run disagree on merged_ahead; refusing to sign it"); process.exit(2); }
           '
 
       - name: Check that no feed is published yet
@@ -3890,6 +3911,8 @@ jobs:
       REHEARSAL: ${{ inputs.rehearsal == true && contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') }}
       # A supersede from a loader branch whose header already holds every row has no rows to push either: it pushes an empty commit too.
       SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.supersede != '' }}
+      # The same for merged_ahead: the loader's main already holds the rows, so there is nothing to change.
+      MERGED_AHEAD: ${{ contains(github.workflow_ref, '/.github/workflows/sr-watch.yml@') && inputs.merged_ahead == true }}
     steps:
       - name: Check the first-publish base
         if: ${{ needs.map-mode.outputs.first_publish == 'true' }}
@@ -3957,7 +3980,7 @@ jobs:
           curl -fsS https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$ssh_dir/known_hosts"
           export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
           out="$(node tool/ci/staging.mjs push --repo "$PUSH_REPO" --plan chain/stage-plan.json --build chain/build.json \
-            --header chain/version_map.generated.h --checkout loader --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL" --supersede "$SUPERSEDE")"
+            --header chain/version_map.generated.h --checkout loader --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --proof "$PROOF" --first-publish "$FIRST_PUBLISH" --rehearsal "$REHEARSAL" --supersede "$SUPERSEDE" --merged-ahead "$MERGED_AHEAD")"
           echo "$out" >> "$GITHUB_OUTPUT"
           echo "Loader fork: $(echo $out)" >> "$GITHUB_STEP_SUMMARY"
 

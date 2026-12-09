@@ -303,6 +303,15 @@ test('a supersede whose base already holds every row pushes an empty commit; no 
   assert.notEqual(c.tree, g.base.tree);
 });
 
+test('merged_ahead: a base that already holds every row pushes an empty commit, as a supersede does', () => {
+  const f = fork();
+  const same = f.header('old rows\n');
+  assert.throws(() => push(f, { header: same }), /no rows to push/, 'an ordinary run is refused');
+  const r = push(f, { header: same, mergedAhead: true, runId: 82, runAttempt: 1 });
+  assert.equal(r.pushed, true);
+  assert.equal(r.tree, f.base.tree, 'the commit changes nothing');
+});
+
 test('git never sees a force, a tag, a delete or a ref outside auto/update-<CL>', () => {
   const f = fork();
   const calls = [];
