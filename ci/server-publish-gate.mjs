@@ -12,7 +12,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, parseFeed } from './version-map.mjs';
+import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, parseFeed, parseKeys } from './version-map.mjs';
+
+// The rows the loader needs in a file for a server build it does not know (one `field <key>` or
+// `function <key>` per line); the server-map job checks the same list.
+export const REQUIRED_ROWS = join(dirname(fileURLToPath(import.meta.url)), 'server-required-rows.txt');
 
 // The server table of every released loader without the binding, copied byte for byte from its tag.
 // `blob` is `git rev-parse <ref>:StarRupture-ModLoader-Core/hooks/game/version_map.server.h` there.
@@ -115,9 +119,12 @@ export function scannedExe(result) {
 const hex8 = (v) => `0x${v.toString(16).toUpperCase().padStart(8, '0')}`;
 
 // Rule 1, its line half: a build line, and every line carries the scanned exe's build, and its time
-// stamp and image size where the line has them. Read from the raw lines, so each offender is named.
+// stamp and image size where the line has them, so the file holds no other build's line. A function
+// row has no pattern (column 7 is `-`): v1.27.0 carries a pattern row to another build, and an
+// address-only row nowhere. Read from the raw lines, so each offender is named.
 // The columns are [CL, stamp, size].
 const COLUMNS = { build: [1, 2, 3], function: [3, 4, 5], absent: [3, 4, 5], field: [2] };
+const PATTERN_COLUMN = 7;
 function lineReasons(text, exe) {
   const want = [String(exe.cl), hex8(exe.stamp), hex8(exe.size)];
   const reasons = [];
@@ -130,6 +137,9 @@ function lineReasons(text, exe) {
     if (COLUMNS[f[0]].some((col, n) => f[col] !== want[n])) {
       reasons.push(`line ${i + 1}: not the scanned exe's build, stamp and size (CL-${want.join(' ')}): ${JSON.stringify(line)}`);
     }
+    if (f[0] === 'function' && f[PATTERN_COLUMN] !== '-') {
+      reasons.push(`line ${i + 1}: function ${f[1]} carries a pattern, and a server row is address-only: ${JSON.stringify(line)}`);
+    }
   });
   if (!builds) reasons.push(`the file has no build line for CL-${exe.cl}`);
   return reasons;
@@ -139,14 +149,24 @@ const FUNCTION_VALUES = ['fp', 'kind', 'absent', 'pattern', 'resultOffset', 'fol
 const FIELD_VALUES = ['offset', 'size', 'mask', 'member'];
 const same = (a, b, values) => values.every((v) => String(a[v] ?? '') === String(b[v] ?? ''));
 
-// Against one loader's table, for a file whose lines all carry the scanned exe: the other half of
-// rule 1 (the build number is one the table holds, because that loader merges a file of any other
-// number with its built-in rows), then rules 2 and 3.
+// Rule 4, for a build number a loader's table does not hold: that loader starts the server with its
+// plugins off unless the file carries the rows it needs (ci/server-required-rows.txt), a row of the
+// scanned build each. The loader's own build is not asked, it has them built in.
+function requiredReasons(feed, table, exe, required) {
+  if (table.builds.some((b) => b.cl === exe.cl)) return [];
+  const missing = [
+    ...[...required.fields].filter((k) => !feed.fields.some((r) => r.key === k && r.cl === exe.cl)).map((k) => `field ${k}`),
+    ...[...required.functions].filter((k) => !feed.functions.some((r) => r.key === k && r.cl === exe.cl && !r.absent)).map((k) => `function ${k}`),
+  ];
+  return missing.map((m) => `${m}: no row for CL-${exe.cl}, and loader ${table.ref} needs it to run plugins on a server build it does not know`);
+}
+
+// Against one loader's table, for a file whose lines all carry the scanned exe: rules 2 and 3 when the
+// table holds the build number. For another number there is nothing to compare: v1.27.0 never serves
+// a row of another build to the running exe unless it has a pattern, and rule 1 allows none.
 function tableReasons(feed, table, exe) {
   const own = table.builds.find((b) => b.cl === exe.cl);
-  if (!own) {
-    return [`the build line and every row are CL-${exe.cl}: loader ${table.ref} would merge them with its built-in rows, so every line must be ${table.builds.map((b) => `CL-${b.cl}`).join(' or ')}`];
-  }
+  if (!own) return [];
   const here = (rows) => rows.filter((r) => r.cl === exe.cl);
   const functions = here(table.functions);
   const fields = here(table.fields);
@@ -176,14 +196,14 @@ function tableReasons(feed, table, exe) {
 }
 
 // Every broken rule, as text. Throws when the file cannot be read as a server feed.
-export function gateReasons(text, exe, tables) {
+export function gateReasons(text, exe, tables, required) {
   const reasons = lineReasons(text, exe);
   if (reasons.length) return reasons;
   const feed = parseFeed(text, 'server feed', { server: true });
-  return tables.flatMap((table) => tableReasons(feed, table, exe));
+  return tables.flatMap((table) => [...tableReasons(feed, table, exe), ...requiredReasons(feed, table, exe, required)]);
 }
 
-export function main(argv, tables = LOADER_TABLES) {
+export function main(argv, tables = LOADER_TABLES, requiredFile = REQUIRED_ROWS) {
   const [file, flag, result] = argv;
   if (argv.length !== 3 || flag !== '--result') {
     process.stderr.write('usage: server-publish-gate.mjs <server feed> --result <server-result.json>\n');
@@ -193,7 +213,7 @@ export function main(argv, tables = LOADER_TABLES) {
   let exe;
   try {
     exe = scannedExe(JSON.parse(readFileSync(result, 'utf8').replace(/^\uFEFF/, '')));
-    reasons = gateReasons(readFileSync(file, 'utf8'), exe, loadTables(tables));
+    reasons = gateReasons(readFileSync(file, 'utf8'), exe, loadTables(tables), parseKeys(readFileSync(requiredFile, 'utf8'), requiredFile));
   } catch (e) {
     process.stdout.write(`::error::server publish gate: refused, it could not judge the file: ${e.message}\n`);
     return EXIT_ERROR;
