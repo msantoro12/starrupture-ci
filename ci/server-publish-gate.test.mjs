@@ -7,12 +7,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { exportFeed } from './version-map.mjs';
-import { LOADER_TABLES, blobId, gateReasons, loadTables, main, parseTable, scannedExe } from './server-publish-gate.mjs';
+import { exportFeed, parseKeys } from './version-map.mjs';
+import { LOADER_TABLES, REQUIRED_ROWS, blobId, gateReasons, loadTables, main, parseTable, scannedExe } from './server-publish-gate.mjs';
 
 const source = readFileSync(LOADER_TABLES[0].path, 'utf8').replaceAll('\r\n', '\n');
 const tables = loadTables();
 const [real] = tables;
+const required = parseKeys(readFileSync(REQUIRED_ROWS, 'utf8'), REQUIRED_ROWS);
 const OWN = { cl: 127004, stamp: 0x2E3595FF, size: 0x0E2A8000 };
 const REBUILT = { ...OWN, stamp: 0x11111111 };
 const NEW_CL = { cl: 135000, stamp: 0x22222222, size: 0x0F000000 };
@@ -27,7 +28,13 @@ const feedFor = (exe, { functions = [], fields = [] } = {}) => exportFeed({
   functions, fields,
 });
 const NEW_FIELD = { key: 'UZed::NewMember', cl: OWN.cl, offset: 0x10, size: 8, mask: 0, member: null };
-const judge = (exe, rows, against = tables) => gateReasons(feedFor(exe, rows), exe, against);
+const judge = (exe, rows, against = tables) => gateReasons(feedFor(exe, rows), exe, against, required);
+
+// The rows a file for a build the loader does not know needs: the loader's four fields and three globals.
+const requiredRows = (exe) => ({
+  functions: builtIn(exe).functions.filter((r) => required.functions.has(r.key)),
+  fields: [...required.fields].map((key) => ({ key, cl: exe.cl, offset: 0x10, size: 8, mask: 0, member: null })),
+});
 
 test('table: the vendored v1.27.0 table is read whole, the last row of every array included', () => {
   assert.deepEqual([real.ref, real.builds.length, real.functions.length, real.fields.length, real.absentFields.length], ['v1.27.0', 1, 30, 110, 0]);
@@ -64,7 +71,7 @@ test('scanned exe: an unknown build, stamp or size is refused', () => {
 test('lines: every line must carry the scanned exe, and there is a build line', () => {
   assert.deepEqual(judge(OWN, { fields: [NEW_FIELD] }), []);
   const good = feedFor(OWN, { ...builtIn(OWN) });
-  const refused = (text, pattern) => assert.match(gateReasons(text, OWN, tables).join('\n'), pattern);
+  const refused = (text, pattern) => assert.match(gateReasons(text, OWN, tables, required).join('\n'), pattern);
   refused(feedFor(REBUILT, { fields: [NEW_FIELD] }), /line 2: not the scanned exe's build, stamp and size.*0x11111111/);
   refused(feedFor({ ...OWN, size: 0x0F000000 }), /line 2: not the scanned exe/);
   refused(good.replace('0x2E3595FF\t0x0E2A8000\t1', '0x11111111\t0x0E2A8000\t1'), /line 3: not the scanned exe.*function/);
@@ -122,14 +129,63 @@ test('rebuilt exe: a built-in pattern or absent function row must be replaced un
     assert.match(judge(REBUILT, { fields }, patterned).join('\n'), /function ModLoader\/Site \(fp 0x00000005\).*not replaced/);
   }
   const patterned = [{ ...real, functions: [row] }];
-  assert.match(gateReasons(feedFor(REBUILT, { fields }), REBUILT, patterned).join('\n'), /ModLoader\/Site/);
+  assert.match(gateReasons(feedFor(REBUILT, { fields }), REBUILT, patterned, required).join('\n'), /ModLoader\/Site/);
 });
 
-test('build number: a file of CL-127004 passes; one of another number alone is refused, rows or none', () => {
+test('required rows: the seven loader rows are in the list the server-map job checks', () => {
+  assert.equal(required.fields.size + required.functions.size, 7);
+  assert.ok(required.fields.has('UWorld::NetDriver') && required.functions.has('GWorld'));
+});
+
+test('new build: a complete file of another build number passes, though the table holds none of it', () => {
+  assert.deepEqual(judge(NEW_CL, requiredRows(NEW_CL)), []);
+  // Rows beyond the required ones are free, the built-in function rows among them.
+  const rows = requiredRows(NEW_CL);
+  assert.deepEqual(judge(NEW_CL, { functions: builtIn(NEW_CL).functions, fields: [...rows.fields, { ...NEW_FIELD, cl: NEW_CL.cl }] }), []);
+});
+
+test('new build: a file without a required row is refused, each missing row named', () => {
+  const rows = requiredRows(NEW_CL);
+  const gone = ['UWorld::LineBatchers', 'GWorld'];
+  const reasons = judge(NEW_CL, { functions: rows.functions.filter((r) => !gone.includes(r.key)), fields: rows.fields.filter((r) => !gone.includes(r.key)) });
+  assert.equal(reasons.length, 2);
+  assert.match(reasons.join('\n'), /^field UWorld::LineBatchers: no row for CL-135000, and loader v1\.27\.0 needs it/);
+  assert.match(reasons.join('\n'), /function GWorld: no row for CL-135000/);
+  assert.equal(judge(NEW_CL).length, 7, 'a file with no rows lacks all seven');
+});
+
+test('new build: a line of another build is refused, however complete the file is', () => {
+  const rows = requiredRows(NEW_CL);
+  const good = feedFor(NEW_CL, rows);
+  assert.deepEqual(gateReasons(good, NEW_CL, tables, required), []);
+  const carried = good.replace('\nfunction', '\nbuild\t127004\t0x2E3595FF\t0x0E2A8000\tserver steam_build 1\nfunction') + 'field\tUZed::Old\t127004\t0x10\t0x8\t0x00\t-\n';
+  const reasons = gateReasons(carried, NEW_CL, tables, required);
+  assert.equal(reasons.length, 2);
+  assert.match(reasons.join('\n'), /line 3: not the scanned exe's build, stamp and size \(CL-135000 .*127004/);
+  assert.match(reasons.join('\n'), /UZed::Old/);
+});
+
+test('new build: a function row with a pattern is refused', () => {
+  const good = feedFor(NEW_CL, requiredRows(NEW_CL));
+  const lines = good.split('\n');
+  const at = lines.findIndex((l) => l.startsWith('function\tGWorld\t'));
+  const cells = lines[at].split('\t');
+  cells[7] = '48 8B 05 ?? ?? ?? ??';
+  lines[at] = cells.join('\t');
+  const reasons = gateReasons(lines.join('\n'), NEW_CL, tables, required);
+  assert.equal(reasons.length, 1);
+  assert.match(reasons[0], new RegExp(`^line ${at + 1}: function GWorld carries a pattern, and a server row is address-only`));
+  // It is refused on the exe the table holds as well.
+  const own = feedFor(OWN, builtIn(OWN)).split('\n');
+  const row = own.findIndex((l) => l.startsWith('function\t'));
+  const parts = own[row].split('\t');
+  parts[7] = '48 8B';
+  own[row] = parts.join('\t');
+  assert.match(gateReasons(own.join('\n'), OWN, tables, required).join('\n'), /carries a pattern/);
+});
+
+test('build number: a file of CL-127004 passes without the seven loader rows, which its built-in table has', () => {
   assert.deepEqual(judge(OWN, { fields: [NEW_FIELD] }), []);
-  const refusal = ['the build line and every row are CL-135000: loader v1.27.0 would merge them with its built-in rows, so every line must be CL-127004'];
-  assert.deepEqual(judge(NEW_CL, { fields: [{ ...NEW_FIELD, cl: NEW_CL.cl }] }), refusal);
-  assert.deepEqual(judge(NEW_CL), refusal);
 });
 
 test('every listed table is judged', () => {
@@ -142,6 +198,7 @@ test('command: exit 0 passes, 3 refuses naming the row, 2 when it cannot judge',
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const put = (name, text) => { writeFileSync(join(dir, name), text); return join(dir, name); };
   const result = put('server-result.json', '\uFEFF{"cl":127004,"imageStamp":"0x2E3595FF","imageSize":"0x0E2A8000"}');
+  const newResult = put('new-result.json', '{"cl":135000,"imageStamp":"0x22222222","imageSize":"0x0F000000"}');
   const said = [];
   t.mock.method(process.stdout, 'write', (s) => { said.push(String(s)); return true; });
   const field = builtIn(OWN).fields[0];
@@ -151,8 +208,13 @@ test('command: exit 0 passes, 3 refuses naming the row, 2 when it cannot judge',
     main([put('broken.txt', `${feedFor(OWN)}field\tA::B\t127004\t16\t0x8\t0x00\t-\n`), '--result', result]),
     main([join(dir, 'good.txt'), '--result', put('empty.json', '{}')]),
     main([join(dir, 'good.txt'), '--result', result], [{ ...LOADER_TABLES[0], path: join(dir, 'gone.h') }]),
+    main([put('new.txt', feedFor(NEW_CL, requiredRows(NEW_CL))), '--result', newResult]),
+    main([put('new-bare.txt', feedFor(NEW_CL)), '--result', newResult]),
+    main([join(dir, 'good.txt'), '--result', result], LOADER_TABLES, join(dir, 'no-such-rows.txt')),
   ];
   t.mock.restoreAll();
-  assert.deepEqual(codes, [0, 3, 2, 2, 2]);
+  assert.deepEqual(codes, [0, 3, 2, 2, 2, 0, 3, 2]);
   assert.match(said.join(''), /::error::server publish gate: field ACrGameStateBase::WaveTimerActor: differs/);
+  assert.match(said.join(''), /::error::server publish gate: function GWorld: no row for CL-135000/);
+  assert.match(said.join(''), /server publish gate: passed for CL-135000 stamp 0x22222222 size 0x0F000000 against v1\.27\.0/);
 });

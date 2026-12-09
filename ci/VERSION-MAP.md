@@ -388,9 +388,8 @@ the four field rows the loader reads (`ACrCrafter::CraftComponent`, `UWorld::Gam
 `UWorld::NetDriver`) and the three Game-SDK global rows (`ModLoader/GObjects (GUObjectArray.ObjObjects)`,
 `FName::AppendString`, `GWorld`; the loader only logs GNames). `ci/server-required-rows.txt` lists them and the `server-map`
 job fails, naming the missing keys, when the new build lacks one. The loader's own baseline CL is not checked. The global
-rows need the server scanner leg, which is not built yet, so until it lands every new server build stops at this check.
-While [the publish gate](#the-publish-gate) stands, a file for any build but 127004 is refused as well, with or
-without these rows.
+rows come from the server scan (`sr-aobscan-server`), so a new build whose scan did not find one stops at this check.
+[The publish gate](#the-publish-gate) asks for the same rows again, on the final file, before any signing.
 
 ## The publish gate
 
@@ -408,23 +407,34 @@ or a built-in table can't be read). An unknown build number, stamp or size refus
 
 Rules:
 
-1. Every build line, and so every row, is build number 127004, the one the built-in table holds, and carries
-   the scanned exe's time stamp and image size where the line has them. The file has a build line.
+1. The file has a build line, and every line carries the scanned exe's build number, time stamp and image
+   size where the line has them: no other build's line. No function row has a pattern, so every one is
+   address-only, as the server file always is.
 2. On the built-in table's own exe (same build number, stamp and size), a row for a name the table has, as a
    row or as absent, repeats a built-in row exactly: same values, fingerprint and kind. New names are free.
 3. On a rebuilt exe with the table's build number, the file replaces every built-in row the loader could
    still serve: every field and size row, and every function row that has a pattern or is marked absent. An
    address-only function row is not needed, because v1.27.0 tries it on its own exe only (`version_map.cpp`,
    `Select`). All of v1.27.0's function rows are address-only.
+4. For a build number the table does not hold, the file carries a row on that build for each key of
+   `ci/server-required-rows.txt`: the loader's four field keys and three SDK globals. Without them v1.27.0
+   starts the server with its plugins off. The loader's own build (127004) has them built in and is not asked.
 
-**Why CL-127004 only.** v1.27.0 uses rows of other build numbers
-(`memory_scanner/version_map.cpp:976-1039`): it merges a file's rows with its built-in CL-127004 table,
-even when the file holds just one other build number. So while any v1.27.0 server may run, every published
-server file is for CL-127004 and nothing else.
+A file for a new server build is allowed when it meets rules 1 and 4. Nothing else is asked of it: v1.27.0
+fetches whatever signed server file is published, but it serves a row to the running exe only when the row
+is for that exe's build number, or when it has a pattern (`memory_scanner/version_map.cpp:962-1056`,
+`LookUp`). Rule 1 leaves no pattern and no other build's line, so the built-in CL-127004 rows and the file's
+rows never meet. The gate does not ask for every key of the built-in table: a new build can lack a few
+(the pipeline makes no row for `FHttpServerRequest::Verb` or `FTransform::Translation`), and v1.27.0 treats a
+key with no row as before. What does change is the server: with no file for its build a v1.27.0 server starts
+with its plugins off, and with a file that holds the required rows they run.
 
-**This blocks every other server build.** A file for a new server build number is refused, whether it comes
-after a CL-127004 file or is the first one published. A file with two build numbers is refused too. Nothing
-gets signed. It stays that way until the project lead decides otherwise.
+**The base file carries every published line.** The pipeline keeps every line of the published server file
+(`published-base.mjs`, `preserve`). No server file is live yet, so a first live publish has no
+other build's lines to carry. Once one is out, the file for the next build holds the earlier build's lines
+too, and rule 1 refuses it. Settle that before the second live publish: either the gate lets a carried,
+address-only line of another build through, or the published lines of the old build are retired
+(`ci/retired-rows.txt`).
 
 The loader at commit `5fb474c8` does not use another build's rows on a server: `RowOfBuild`
 (`memory_scanner/version_map.cpp:306-315`) filters the functions (`:1014`) and the sizes and members
@@ -442,9 +452,9 @@ released loader. If another loader without the binding is released and its table
 `ci/data/loader-server-table/<tag>/` and add its `LOADER_TABLES` entry by hand. The file is then judged
 against every listed table.
 
-The unreleased 1.28.0 candidate's table is not listed, although it differs from v1.27.0's: the list holds
-released loaders only. If 1.28.0 is released without the same-exe binding, add its table by hand, as above,
-before the next server publish.
+Loader 1.28.0 is released and has the same-exe binding, so its table is not listed: the list holds released
+loaders without the binding only. Servers do not update the loader by themselves, so v1.27.0 servers stay
+until their owners download a newer Server zip.
 
 **Paths covered.** `sr-server-check.yml` signs a server file twice, and each signing comes right after a gate
 step on that same file:
@@ -463,8 +473,8 @@ object map is not touched.
 **Retiring the gate.** Nothing switches it off by itself; the project lead decides. The rules have two
 different conditions, both about the oldest server loader still in use:
 
-- The CL-127004-only rule, and with it the refusal of a second build, needs that loader to have the
-  `RowOfBuild` filter (above).
+- Rules 1 and 4 (one build in the file, address-only rows, the required rows) need the oldest loader in
+  use to have the `RowOfBuild` filter (above).
 - The exact stamp and size rule and the built-in rules (2 and 3) need it to have the same-exe binding.
 
 When only one condition is met, change the script and its tests to drop that part. When both are met, remove

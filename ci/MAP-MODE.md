@@ -1361,9 +1361,10 @@ rows and four function rows, with three keys not placed and one row not for the 
    preserve` checks it keeps every published line. `decide.mjs identity --repo ModLoaderServer` checks the CL is not
    served yet and the file changes what is served for it (skipped in a rehearsal). The chain's seq is made here, above
    the published server file's own last seq (the client's seq is not used), and the file is signed once with the TEST
-   key (k1, secret `VMAP_SIGN_KEY_TEST`) as a dry run. Artifact `server-map-<build id>`.
+   key (k1, secret `VMAP_SIGN_KEY_TEST`) as a dry run, after `server-publish-gate.mjs` has judged the file (one
+   build, address-only rows, the required rows; `VERSION-MAP.md`, "The publish gate"). Artifact `server-map-<build id>`.
 3. `server-publish` (environment `vmap-sign`): checks the chain's seq still rises above the live server file's, signs
-   with k2, and runs `vmap-publish.sh` with `VMAP_ASSET=version-map-server.v1.txt` and
+   with k2, after the same gate has judged the chain's file again, and runs `vmap-publish.sh` with `VMAP_ASSET=version-map-server.v1.txt` and
    `VMAP_HISTORY_REPO=ModLoaderServer`: the history entry is `ModLoaderServer:<CL>` in the shared `vmap-history.json`,
    the server file goes first, the history last, and `verify` shows `key=k2`.
 
