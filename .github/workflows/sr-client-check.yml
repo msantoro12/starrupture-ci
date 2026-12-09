@@ -3390,6 +3390,7 @@ jobs:
           # sr-watch only) names the release being replaced; decide checks the name against the live file and the history.
           cover_flag=()
           sup_flag=()
+          ma_flag=()
           if [ "$PUBLISH_RUN" = true ]; then
             buildid="$(node -p "JSON.parse(require('fs').readFileSync('res/result.json','utf8')).download?.buildid || ''")"
             [ -n "$buildid" ] || buildid="$BUILDID"
@@ -3398,12 +3399,12 @@ jobs:
             cover_flag=(--loader-header loader-header.released.h --buildid "$buildid")
             if [ -f published/version-map-client.v1.txt ]; then cover_flag+=(--published published/version-map-client.v1.txt); fi
             if [ -n "$SUPERSEDE" ]; then sup_flag=(--supersede "$SUPERSEDE"); fi
-            if [ "$MERGED_AHEAD" = true ]; then sup_flag+=(--merged-ahead); fi
+            if [ "$MERGED_AHEAD" = true ]; then ma_flag=(--merged-ahead); fi
           fi
           d=0
           node tool/ci/decide.mjs --repo ModLoader --autopilot tool/state/autopilot.json \
             --g1 g1.json --g2 g2.json --g3 g3.json --g4 g4.json --g5 g5.json --plugins plugins.json --fields field-rows.json \
-            --history history.json --out decision.json "${test_flag[@]}" "${first_flag[@]}" "${rehearsal_flag[@]}" "${cover_flag[@]}" "${sup_flag[@]}" "${other_flag[@]}" "${rig_flag[@]}" || d=$?
+            --history history.json --out decision.json "${test_flag[@]}" "${first_flag[@]}" "${rehearsal_flag[@]}" "${cover_flag[@]}" "${sup_flag[@]}" "${ma_flag[@]}" "${other_flag[@]}" "${rig_flag[@]}" || d=$?
           decision="$(node -p "JSON.parse(require('fs').readFileSync('decision.json','utf8')).decision")"
           would="$(node -p "JSON.parse(require('fs').readFileSync('decision.json','utf8')).wouldBe ?? ''")"
           echo "decision=$decision" >> "$GITHUB_OUTPUT"

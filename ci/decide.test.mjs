@@ -1848,8 +1848,10 @@ test('merged_ahead: lifts the loader reason when neither the published map nor t
   holds(decide(base({ coverage, mergedAhead: true, g1: ok({ ok: false }) })), /G1/);
   holds(decide(base({ coverage, mergedAhead: true, autopilot: ok({ schema: 1, enabled: false, paths: ['M'] }) })), /disabled/);
   holds(decide(base({ coverage, mergedAhead: true, g4: ok(aob([aobRow('SpawnActor', 'MISSING')])), history: ok({ releases: [], attempts: { 127999: 2 } }) })), /2 auto-fix attempts/);
-  // G3 stands: a CL that is not newer than the header's built CL is still held.
-  holds(decide(base({ coverage, mergedAhead: true, g3: ok({ ok: true, cl: '127999', previousCl: '127999' }) })), /G3: CL-127999 is not newer than CL-127999/);
+  // G3: the header's built CL equal to this CL is the same already-released fact, lifted with it; an older CL is still held, and without the flag it holds.
+  assert.equal(decide(base({ coverage, mergedAhead: true, g3: ok({ ok: true, cl: '127999', previousCl: '127999' }) })).decision, 'M');
+  holds(decide(base({ coverage, mergedAhead: true, g3: ok({ ok: true, cl: '127999', previousCl: '128000' }) })), /G3: CL-127999 is not newer than CL-128000/);
+  holds(decide(base({ coverage, g3: ok({ ok: true, cl: '127999', previousCl: '127999' }) })), /G3: CL-127999 is not newer than CL-127999/);
 });
 
 test('merged_ahead: refused, with a reason, when the published map or the history holds the CL', () => {

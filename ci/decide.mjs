@@ -175,7 +175,7 @@ function checkSimpleGate(name, loaded) {
 // notNewer, and decide() holds it unless the supersede passes its own checks. A CL older than previousCl holds as ever.
 // rehearsal: sr-watch's rehearsal re-runs the build the header already maps and publishes nothing live, so a CL
 // that equals previousCl (only that) passes.
-function checkG3(loaded, { firstPublish = false, supersede = false, rehearsal = false } = {}) {
+function checkG3(loaded, { firstPublish = false, supersede = false, rehearsal = false, mergedAhead = false } = {}) {
   const bad = checkEnvelope('G3', loaded);
   if (bad) return { error: bad };
   const v = loaded.value;
@@ -186,7 +186,7 @@ function checkG3(loaded, { firstPublish = false, supersede = false, rehearsal = 
   if (!bypass && Number(v.cl) <= Number(v.previousCl)) {
     const why = `G3: CL-${v.cl} is not newer than CL-${v.previousCl}`;
     if (rehearsal && Number(v.cl) === Number(v.previousCl)) return { cl: v.cl, proof: false };
-    if (supersede && Number(v.cl) === Number(v.previousCl)) return { cl: v.cl, proof: false, notNewer: why };
+    if ((supersede || mergedAhead) && Number(v.cl) === Number(v.previousCl)) return { cl: v.cl, proof: false, notNewer: why };
     return { error: why };
   }
   return { cl: v.cl, proof: v.proof === true };
@@ -709,7 +709,7 @@ export function decide(inputs) {
 
   const g1 = checkSimpleGate('G1 compile', inputs.g1);
   const g2 = checkSimpleGate('G2 interface', inputs.g2);
-  const g3 = checkG3(inputs.g3, { firstPublish: inputs.firstPublish === true, supersede: supersedeGiven, rehearsal: inputs.rehearsal === true });
+  const g3 = checkG3(inputs.g3, { firstPublish: inputs.firstPublish === true, supersede: supersedeGiven, rehearsal: inputs.rehearsal === true, mergedAhead: mergedAheadGiven });
   const g4 = checkG4(inputs.g4);
   const g5 = checkG5(inputs.g5);
   const plugins = checkPlugins(inputs.plugins, new Set(Array.isArray(inputs.fields?.value?.rows) ? inputs.fields.value.rows : []), g3.cl);
@@ -779,14 +779,14 @@ export function decide(inputs) {
     if (s.error) fail(s.error);
     else supersedes = s.seq;
   }
-  // G3's own already-released hold (the loader's header maps this CL) is lifted by the same supersede and by nothing else.
-  if (g3.notNewer !== undefined && supersedes === null) fail(g3.notNewer);
   // Rows merged ahead of their first publish: judged against the published map and the history; it lifts only the loader's covered reason.
   if (mergedAheadGiven && inputs.coverage !== undefined && !supersedeGiven) {
     const m = checkMergedAhead({ historyLoaded: inputs.history, repo: inputs.repo, cl: g3.cl, buildid: inputs.coverage.buildid, publishedMap: inputs.coverage.publishedMap });
     if (m.error) fail(m.error);
     else mergedAhead = true;
   }
+  // G3's own already-released hold (the loader's header maps this CL) is lifted by the same supersede or by a merged_ahead that passed its checks, and by nothing else.
+  if (g3.notNewer !== undefined && supersedes === null && !mergedAhead) fail(g3.notNewer);
   checkReleaseLimits({
     historyLoaded: inputs.history, repo: inputs.repo, cl: g3.cl, path, secondRelease: supersedes !== null,
     proofRun: g3.proof === true, rehearsal: inputs.rehearsal === true,

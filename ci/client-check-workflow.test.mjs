@@ -1472,7 +1472,7 @@ test('other branch: map-mode finds the other branch\'s CL, hands it to decide, a
   const find = mm.indexOf(OTHER_STEP_FROM);
   const decideAt = mm.indexOf('node tool/ci/decide.mjs --repo');
   assert.ok(find > 0 && find < decideAt, 'the CL is found before decide runs');
-  assert.match(mm.slice(decideAt, decideAt + 500), /"\$\{test_flag\[@\]\}" "\$\{first_flag\[@\]\}" "\$\{rehearsal_flag\[@\]\}" "\$\{cover_flag\[@\]\}" "\$\{sup_flag\[@\]\}" "\$\{other_flag\[@\]\}"/);
+  assert.match(mm.slice(decideAt, decideAt + 500), /"\$\{test_flag\[@\]\}" "\$\{first_flag\[@\]\}" "\$\{rehearsal_flag\[@\]\}" "\$\{cover_flag\[@\]\}" "\$\{sup_flag\[@\]\}" "\$\{ma_flag\[@\]\}" "\$\{other_flag\[@\]\}"/);
   const out = mm.indexOf('echo "expect_refused_other=$expect_refused_other" >> "$GITHUB_OUTPUT"');
   assert.ok(out > mm.indexOf('echo "expect_refused=$expect_refused"') && out < mm.indexOf('nothing exported or signed'), 'set ahead of the exit that ends a chain whose decision is not M');
   assert.ok(mm.includes("grep -Eq '^[A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)*$'"));
@@ -5543,7 +5543,9 @@ test('merged_ahead (wiring): the check reads it only from a call made by sr-watc
   assert.equal(run({ INPUT_SUPERSEDE: '1763500000' }).status, 2, 'with a supersede');
   // The decide call passes the flag only for a publishing run that is the recovery; the identity calls take none.
   const decideRun = runOf(job('map-mode'), 'Decide, export, sign, stage and plan the promotion');
-  assert.match(decideRun, /if \[ "\$MERGED_AHEAD" = true \]; then sup_flag\+=\(--merged-ahead\); fi/);
+  assert.match(decideRun, /if \[ "\$MERGED_AHEAD" = true \]; then ma_flag=\(--merged-ahead\); fi/);
+  assert.ok(/--out decision\.json[^\n]*"\$\{ma_flag\[@\]\}"/.test(decideRun), 'decide takes it');
+  assert.ok(!/ma_flag[^\n]*--report identity\.json/.test(decideRun), 'the identity check takes none: it parses strict --key value pairs');
   assert.ok(!/--merged-ahead/.test(job('publish').replace(/disagree on merged_ahead/g, '')), 'the publish job passes no flag to decide');
   assert.ok(!/identity[^\n]*--merged-ahead/.test(readFileSync(join(WORKFLOWS, 'sr-client-check.yml'), 'utf8')), 'the identity check takes none');
 });
