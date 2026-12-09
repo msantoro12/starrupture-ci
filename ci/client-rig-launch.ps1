@@ -227,6 +227,12 @@ function Read-Shared([string]$path) {
     try { (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
 }
 
+# Whether an attempt is lost and the game should be launched again: it ended on Steam's load
+# error, or the process exited within $EarlySec s of its start (the dialog case never reaches that exit).
+function Test-AttemptLost($Attempt, [int]$EarlySec) {
+    [bool]($Attempt.load_error -or ($Attempt.exited_early -and $Attempt.seconds -lt $EarlySec))
+}
+
 # The upload name of a declared-features dump: declared-features-<CL>.v1.txt, from its game_cl line, or $null
 # when the text has no valid game_cl (a CL has no leading zero and at most 10 digits).
 function Get-DeclaredFeaturesName([string]$Text) {
@@ -693,12 +699,6 @@ function Write-AttemptEvidence([string]$Folder) {
 function Stop-Game {
     Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match $gameRx } | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 5
-}
-
-# Whether an attempt is lost and the game should be launched again: it ended on Steam's load
-# error, or the process exited within $EarlySec s of its start (the dialog case never reaches that exit).
-function Test-AttemptLost($Attempt, [int]$EarlySec) {
-    [bool]($Attempt.load_error -or ($Attempt.exited_early -and $Attempt.seconds -lt $EarlySec))
 }
 
 # One launch, watched until the boot has settled, the game is gone, a dialog stops it or the
