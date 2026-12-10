@@ -183,6 +183,37 @@ test('reconcile: the second failure raises the alert once; the next run finds it
   assert.deepEqual(g.calls, [], 'no second alert, no retry');
 });
 
+test('the stop alert: one issue per stop, titled by branch and build, with the stage, each run\'s cause and the exact retry command', async () => {
+  const runs = [run(B, { id: 11, updatedAt: at(20), conclusion: 'failure' }), run(B, { id: 12, updatedAt: at(8), conclusion: 'timed_out' })];
+  const f = fakeIo({ runs, tags: ['srdata-public_test_branch-26461198'] });
+  f.io.cause = async (id) => (id === 11 ? 'Dump the usmap and extract: step "Launch the game": the game exited with code 53' : '');
+  await go(f);
+  assert.equal(f.calls.length, 1, 'one alert for the stop');
+  const [, title, body] = f.calls[0];
+  assert.equal(title, 'SR data extract: public 25646882 needs attention');
+  assert.match(body, /^@me the planner data extract \(stage: sr-data-extract\.yml\) for build 25646882 of branch public has failed 2 times/);
+  assert.ok(body.includes('step "Launch the game": the game exited with code 53'), 'the cause that was read');
+  assert.ok(body.includes('no cause could be read (run timed_out)'), 'the run whose cause was not read still says what it ended with');
+  assert.ok(body.includes('`gh workflow run sr-data-extract.yml -R o/r --ref main -f branch=public -f buildid=25646882 ' + `-f extractor_ref=${PIN} -f build_only=false` + '`'), 'the exact retry line');
+  // The alert is not raised again once an issue with the title exists, open or closed.
+  const g = fakeIo({ runs, tags: ['srdata-public_test_branch-26461198'], alerts: [title] });
+  g.io.cause = async () => { throw new Error('must not be read for a stop that is already alerted'); };
+  await go(g);
+  assert.deepEqual(g.calls, []);
+});
+
+test('the stop alert is raised even when the cause cannot be read', async () => {
+  const runs = [run(B, { id: 11, updatedAt: at(20) }), run(B, { id: 12, updatedAt: at(8) })];
+  const f = fakeIo({ runs, tags: ['srdata-public_test_branch-26461198'] });
+  f.io.cause = async () => { throw new Error('no log\nsecond line'); };
+  const lines = [];
+  await go(f, { log: (l) => lines.push(l) });
+  assert.equal(f.calls.length, 1);
+  assert.ok(f.calls[0][2].includes('no cause could be read (run failure)'));
+  assert.ok(f.calls[0][2].includes('gh workflow run sr-data-extract.yml -R o/r'));
+  assert.ok(lines.some((l) => l.startsWith('warning: the cause of run 11 could not be read (no log)')));
+});
+
 test('reconcile: --dry-run prints the decision and changes nothing', async () => {
   const lines = [];
   const runs = [run(B, { updatedAt: at(20) }), run(B, { updatedAt: at(8) })];
@@ -460,11 +491,11 @@ test('the alert body names the runs, the owner and the hand start', () => {
 
 const steamRun = (over = {}) => ({ status: 'in_progress', event: 'workflow_dispatch', path: '.github/workflows/sr-client-check.yml', ...over });
 
-test('groupBusyIn: a Steam run in any of the five states makes the group busy; the rest does not', () => {
+test('groupBusyIn: a Steam run (the layout refresh too) in any of the five states makes the group busy; the rest does not', () => {
   for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested']) {
     assert.equal(groupBusyIn([steamRun({ status })]), true, status);
   }
-  for (const path of ['.github/workflows/sr-client-rig.yml', '.github/workflows/sr-data-extract.yml', '.github/workflows/sr-symbol-lookup.yml', '.github/workflows/sr-layout-scan.yml', '.github/workflows/sr-private-check.yml', '.github/workflows/sr-client-check.yml@refs/heads/main']) assert.equal(groupBusyIn([steamRun({ path })]), true, path);
+  for (const path of ['.github/workflows/sr-client-rig.yml', '.github/workflows/sr-data-extract.yml', '.github/workflows/sr-symbol-lookup.yml', '.github/workflows/sr-layout-scan.yml', '.github/workflows/sr-private-check.yml', '.github/workflows/sr-layout-refresh.yml', '.github/workflows/sr-client-check.yml@refs/heads/main']) assert.equal(groupBusyIn([steamRun({ path })]), true, path);
   assert.equal(groupBusyIn([]), false);
   assert.equal(groupBusyIn([steamRun({ status: 'completed' })]), false, 'a finished run');
   assert.equal(groupBusyIn([steamRun({ event: 'pull_request' })]), false, 'a pull-request run');

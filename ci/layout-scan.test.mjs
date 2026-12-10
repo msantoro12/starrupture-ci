@@ -319,7 +319,7 @@ test('workflow and scripts: no text names the non-default Steam branch', () => {
 
 test('the Steam-busy checks count a layout scan', () => {
   assert.match(readFileSync(join(wfDir, 'sr-layout-refresh.yml'), 'utf8'), /test\("sr-\(client-check\|client-rig\|data-extract\|symbol-lookup\|layout-scan\|private-check\)\[\.\]yml"\)/);
-  assert.match(readFileSync(join(here, 'planner-extract.mjs'), 'utf8'), /STEAM_WORKFLOW = \/sr-\(client-check\|client-rig\|data-extract\|symbol-lookup\|layout-scan\|private-check\)\[\.\]yml\//);
+  assert.match(readFileSync(join(here, 'planner-extract.mjs'), 'utf8'), /STEAM_WORKFLOW = \/sr-\(client-check\|client-rig\|data-extract\|symbol-lookup\|layout-scan\|private-check\|layout-refresh\)\[\.\]yml\//);
 });
 
 test('the node tests workflow runs this file', () => {

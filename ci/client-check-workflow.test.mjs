@@ -4150,15 +4150,19 @@ test('refresh workflow: it calls the client check for the public build in map mo
   assert.ok(!/gh workflow run|\n {6}ref:|gh api[^\n]*dispatches/.test(refreshWf.replace(/^ *#.*\n/gm, '')), 'it calls the check at its own ref, it does not dispatch it');
 });
 
-test('refresh workflow: it runs in the watcher\'s group so a poll and a refresh never sign in together, and nothing is cancelled', () => {
+test('refresh workflow: it has a group of its own, not the watcher\'s, so a stuck refresh never holds up the poll, and nothing is cancelled', () => {
   const group = (text) => text.match(/\nconcurrency:\n {2}group: (\S+)\n {2}cancel-in-progress: (\S+)\n/).slice(1);
-  assert.deepEqual(group(refreshWf), ['sr-watch', 'false']);
-  assert.deepEqual(group(watch), group(refreshWf), 'the same group and the same cancel setting as the watcher');
-  // One member without queue: max would cancel the others' waiting runs, a hand-started one included.
+  assert.deepEqual(group(refreshWf), ['sr-layout-refresh', 'false']);
+  assert.deepEqual(group(watch), ['sr-watch', 'false']);
+  // Each group has one member (a called workflow in either would make its caller wait on itself), and the watcher's group
+  // is nobody else's: a refresh in it is what held a poll for an hour.
   const dir = join(here, '..', '.github', 'workflows');
-  const members = readdirSync(dir).filter((n) => /\n *group: sr-watch\r?\n/.test(readFileSync(join(dir, n), 'utf8'))).sort();
-  assert.deepEqual(members, ['sr-layout-refresh.yml', 'sr-watch.yml'], 'no called workflow is in the group: a caller would wait on itself');
-  for (const text of [watch, refreshWf]) assert.match(text, /\nconcurrency:\n {2}group: sr-watch\n {2}cancel-in-progress: false\n {2}queue: max\n/);
+  const members = (g) => readdirSync(dir).filter((n) => new RegExp(`\\n *group: ${g}\\r?\\n`).test(readFileSync(join(dir, n), 'utf8'))).sort();
+  assert.deepEqual(members('sr-watch'), ['sr-watch.yml']);
+  assert.deepEqual(members('sr-layout-refresh'), ['sr-layout-refresh.yml']);
+  // Without queue: max a newer waiting run cancels the older one, a hand-started one included.
+  assert.match(watch, /\nconcurrency:\n {2}group: sr-watch\n {2}cancel-in-progress: false\n {2}queue: max\n/);
+  assert.match(refreshWf, /\nconcurrency:\n {2}group: sr-layout-refresh\n {2}cancel-in-progress: false\n {2}queue: max\n/);
   // The check job is in the Steam group too: a refresh queues behind whatever is signed in.
   const c = job('check');
   assert.match(c, /\n {4}concurrency:\n {6}group: sr-client-rig\n {6}cancel-in-progress: false\n {6}queue: max\n/);
