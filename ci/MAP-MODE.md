@@ -463,9 +463,10 @@ a plugin uses or requests, as a UClass already did.
   scanner can read it. A native key gets a row on the CL a run maps and
   on no other, so a CL that was mapped before a line was added gets it from a proof run.
 
-A rename is not guessed. `FTransform::Translation` and `::Scale3D` keep the size the key list
-was built with, because the PDB sizes them as the 32-byte SIMD register and
-reflection as an FVector (review N2). The output holds keys and numbers only.
+A rename is not guessed. The PDB sizes `FTransform::Translation` and `::Scale3D` as the 32-byte
+SIMD register and reflection as an FVector (review N2). A native one keeps the size the key list
+was built with. Any other row for them needs a scanned size of 0x18, which the scanner reports
+when it reads the FVector from the exe's reflection record. The output holds keys and numbers only.
 Classes and objects found by name at run time (Blueprint classes, assets) are not in the
 PDB, so their existence is not checked here.
 It runs after `write` (the build must be in the table).
@@ -496,7 +497,7 @@ built for as well as the new one.
   as well. The recorded run is not looked up, because runs age out and the file must not.
 - The file is also checked against the header itself. Every key that has a field row in
   the header for that CL and an entry in the file must agree on offset, size and bool
-  mask (a class key is a size only; the two `FTransform` keys hold the register's size in the
+  mask (a class key is a size only; the two `FTransform` keys may hold the register's size in the
   file and the built size in the header, so their size is not compared). One disagreement refuses the file, and so does a file that
   covers fewer than half of the header's rows for that CL. A key that resolves on the new
   build but not on the reference build is new there: it gets a row from the new build's
@@ -1336,8 +1337,10 @@ Inputs:
 
 Rules:
 
-- `FTransform::Translation` and `FTransform::Scale3D` get no row: the PDB sizes them as the SIMD
-  register, as for the client. The run says so in `notes`, and `complete` does not ask for them.
+- `FTransform::Translation` and `FTransform::Scale3D` get a row only when the scanned size is 0x18:
+  the scanner read the FVector from the exe's reflection record. Any other size (0x20 is the SIMD
+  register's, from an older scanner or an exe with no record) gets no row; the run says so in
+  `notes`, and `complete` does not ask for them.
 - A row already in the file with other values is refused and nothing is written (exit 3).
 - The same CL with another stamp or size is a hotfix. Nothing is written for it, the existing build line
   stays, and the report's `hotfix` names both exes.

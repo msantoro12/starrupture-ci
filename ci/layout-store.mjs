@@ -176,7 +176,7 @@ const hex = (n) => (Number.isInteger(n) ? `0x${n.toString(16)}` : String(n));
 
 // The header's field rows for the CL it was built for are an independent source for the record's values.
 // Every key that has both must agree on offset, size and mask. A class key is a struct size (offset 0,
-// mask 0); a key in REFLECTED_SIZE_KEYS holds the built size in the header and the PDB's register size in
+// mask 0); a key in REFLECTED_SIZE_KEYS holds the built size in the header and may hold the PDB's register size in
 // the record, so its size is not compared. A header key the record lacks, and a renamed member (the record
 // looks keys up by name, so it cannot hold the renamed one), is skipped, but a pass that compared under half
 // of the header's rows proves nothing and is refused too.

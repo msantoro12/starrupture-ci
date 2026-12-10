@@ -1256,3 +1256,12 @@ test('server: FTransform::Translation and Scale3D get no row (the PDB size is th
   const keys = parseKeys('field FTransform::Translation\nfield UCrMassPersistentIDSubsystem::MaxID\n');
   assert.deepEqual(serverCompleteness(out.map, 127004, keys).missing, []);
 });
+
+test('server: a Translation sized from reflection (0x18) gets its row', () => {
+  const layout = [...serverInput().layout, { key: 'FTransform::Translation', result: 'OK', offset: 32, size: 24, boolMask: 0 }];
+  const out = serverMode(null, serverInput({ layout }), { clientFeed: clientFeed() });
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.notes, []);
+  const found = parse(out.text).fields.find((r) => r.key === 'FTransform::Translation');
+  assert.deepEqual([found.cl, found.offset, found.size, found.mask], [127004, 32, 24, 0]);
+});

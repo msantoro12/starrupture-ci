@@ -79,9 +79,11 @@
 // checks the used classes that moved against it. `degraded` lists, per plugin,
 // what turns off on the new CL ({ key, severity, why }).
 //
-// `FTransform::Translation` and `::Scale3D` keep the size the key list was built
-// with: the PDB sizes them as the 32-byte SIMD register, reflection describes an
-// FVector, and the plugin's size check is against the reflected one (review N2).
+// `FTransform::Translation` and `::Scale3D`: the PDB sizes them as the 32-byte SIMD
+// register, reflection describes an FVector, and the plugin's size check is against
+// the reflected one (review N2). A native one keeps the size the key list was built
+// with. Anywhere else a row needs the measured size to be the FVector's (see
+// registerSized).
 //
 // Logs and the report hold keys and numbers only: PDB member names, types and
 // neighbours never leave the scanner, and the key text is the component's own.
@@ -101,6 +103,11 @@ const hex = (n) => '0x' + n.toString(16).toUpperCase();
 
 // Keys whose PDB size is the SIMD register and not the reflected size.
 export const REFLECTED_SIZE_KEYS = new Set(['FTransform::Translation', 'FTransform::Scale3D']);
+
+// True when the report's size of such a key cannot go into a row. The scanner
+// sizes it as an FVector (0x18) when the exe's reflection record names that
+// struct, and as the register (0x20) otherwise, so 0x18 is the only evidence.
+export const registerSized = (key, size) => REFLECTED_SIZE_KEYS.has(key) && size !== 0x18;
 
 // What the scanner says of a member, or a class, the build does not have.
 export const GONE = new Set(['NOMEMBER', 'NOTYPE']);
@@ -279,7 +286,7 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
       try { diff = diffLayoutReports(selectKeys(padded, fields, '--base'), selectKeys(next, fields, '--next')); } catch (e) { problems.push(e.message); }
       if (diff) {
         for (const m of [...diff.moved, ...diff.changed]) {
-          if (REFLECTED_SIZE_KEYS.has(m.key)) { notes.push(`${m.key}: PDB size is the register's; no row`); covered.add(classOf(m.key)); continue; }
+          if (registerSized(m.key, m.next.size)) { notes.push(`${m.key}: PDB size is the register's; no row`); covered.add(classOf(m.key)); continue; }
           if (isClassKey(m.key)) { resized(m); continue; }
           if (!Number.isInteger(m.next.offset)) { problems.push(`${m.key}: the new report gives no offset`); continue; }
           rows.push(rowOf(m.key, cl, m.next));
@@ -288,7 +295,7 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
         // A key only the new build resolves is new on this build: its row comes from the new values, like a moved key.
         for (const m of diff.added) {
           const why = m.base === NO_ENTRY ? 'the reference has no entry for it' : 'the reference does not resolve it';
-          if (isClassKey(m.key) || REFLECTED_SIZE_KEYS.has(m.key)) { notes.push(`${m.key}: new on this build; ${why}`); continue; }
+          if (isClassKey(m.key) || registerSized(m.key, m.next.size)) { notes.push(`${m.key}: new on this build; ${why}`); continue; }
           if (!Number.isInteger(m.next.offset)) { problems.push(`${m.key}: the new report gives no offset`); continue; }
           rows.push(rowOf(m.key, cl, m.next));
           covered.add(classOf(m.key));
@@ -337,7 +344,7 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
   for (const key of [...new Set(carried)].sort(cmp).filter((k) => !listed.has(k))) {
     const n = nextBy.get(key);
     const cls = isClassKey(key);
-    if (REFLECTED_SIZE_KEYS.has(key)) notes.push(`${key}: carried from the published build; its PDB size is the register's, no row`);
+    if (registerSized(key, n?.size)) notes.push(`${key}: carried from the published build; its PDB size is the register's, no row`);
     else if (n?.result === 'OK' && Number.isInteger(cls ? n.size : n.offset)) {
       rows.push(cls ? sizeRow(key, cl, n.size) : rowOf(key, cl, n));
       notes.push(`${key}: carried from the published build; resolved on CL-${cl}, row written`);
