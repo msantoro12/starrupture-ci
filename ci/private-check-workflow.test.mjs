@@ -260,7 +260,7 @@ test('every job given the Steam login is in the group sr-client-rig with queue: 
       else assert.ok(!/group: sr-client-rig\n/.test(j), `${name} holds the Steam group without the login`);
     }
   }
-  assert.deepEqual(steam.sort(), ['sr-client-check.yml check', 'sr-client-rig.yml rig', 'sr-data-extract.yml extract', 'sr-private-check.yml scan', 'sr-symbol-lookup.yml lookup']);
+  assert.deepEqual(steam.sort(), ['sr-client-check.yml check', 'sr-client-rig.yml rig', 'sr-data-extract.yml extract', 'sr-layout-scan.yml scan', 'sr-private-check.yml scan', 'sr-symbol-lookup.yml lookup']);
 });
 
 test('the final cleanup names nothing it cannot remove', windows, (t) => {
