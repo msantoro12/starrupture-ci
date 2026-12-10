@@ -97,7 +97,14 @@ export function alertBody({ owner, repo, q, action, error }) {
     '', did].join('\n') + '\n';
 }
 
-// One sweep. `io` carries every outside effect: runs(), jobs(id), cancel(id) (throws when refused), alerted({title, marker}), raise({title, body}).
+// True when a fresh read shows the run completed. A read that fails, or an io without one, counts as not ended.
+function ended(io, id) {
+  try { return io.finished?.(id) === true; } catch { return false; }
+}
+
+// One sweep. `io` carries every outside effect: runs(), jobs(id), cancel(id) (throws when refused), alerted({title, marker}), raise({title, body}),
+// and finished(id), optional: true when a fresh read shows the run completed. A cancel that is refused because the run ended
+// since the sweep read it is then logged and not alerted.
 // Returns the list of { id, file, age, limit, action } it decided on; `age` is the minutes the longest-running job has been in
 // progress. A run that qualified by its start time but has no job past the limit is left out.
 export async function sweep({ io, limits, owner, now = Date.now(), selfRunId = '', dryRun = false, log = console.log }) {
@@ -118,6 +125,11 @@ export async function sweep({ io, limits, owner, now = Date.now(), selfRunId = '
     if (dryRun) { out.push({ id: run.id, file, age, limit, action: action === 'cancel' ? 'would-cancel' : 'would-alert' }); continue; }
     if (action === 'cancel') {
       try { io.cancel(run.id); action = 'cancelled'; } catch (e) { action = 'failed'; error = String(e.message).split('\n')[0]; }
+      if (action === 'failed' && ended(io, run.id)) {
+        log(`${file} run ${run.id}: the cancel was refused (${error}) but the run has completed since, no alert`);
+        out.push({ id: run.id, file, age, limit, action: 'ended', raised: false, alertFailed: false });
+        continue;
+      }
     }
     const title = alertTitle({ name: run.name ?? file, id: run.id, limit, action });
     const mark = marker(run.id);
@@ -153,6 +165,7 @@ export function realIo({ repo, owner, run = exec }) {
         try { run(['api', '-X', 'POST', `repos/${repo}/actions/runs/${id}/cancel`]); } catch (e2) { throw new Error(`${String(e.stderr || e.message).trim().split('\n')[0]}; ${String(e2.stderr || e2.message).trim().split('\n')[0]}`); }
       }
     },
+    finished: (id) => run(['api', `repos/${repo}/actions/runs/${id}`, '--jq', '.status']).trim() === 'completed',
     alerted: ({ title, marker: m }) => alreadyRaised({ title, marker: m, repo, call: alertCall }),
     raise: ({ title, body }) => {
       const file = join(mkdtempSync(join(tmpdir(), 'run-watchdog-')), 'alert.md');

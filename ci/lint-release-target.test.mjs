@@ -7,11 +7,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { findMissingTarget, lintDirectory } from './lint-release-target.mjs';
+import { findMissingTarget, findMissingSpawnTarget, lintDirectory } from './lint-release-target.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -27,11 +28,11 @@ const EXCEPTIONS = [
   { dir: 'ci', file: 'plugin-catalog-publish.sh', has: 'gh release create "$target" --prerelease', reason: 'creates the rehearsal feed release, which holds signed files only; the tag commit is never read' },
 ];
 // What is read: workflow files, the composite actions (each folder under .github/actions), and the
-// shell and PowerShell scripts in ci/. A script that spawns `gh` from code (.mjs) is not read.
+// shell, PowerShell and Node scripts in ci/ (a Node script is read for the spawn form).
 const actionsDir = join(root, '.github', 'actions');
 const SCANNED = [
   { dir: '.github/workflows', exts: ['.yml', '.yaml'] },
-  { dir: 'ci', exts: ['.sh', '.ps1'] },
+  { dir: 'ci', exts: ['.sh', '.ps1', '.mjs'] },
   ...readdirSync(actionsDir, { withFileTypes: true }).filter((d) => d.isDirectory())
     .map((d) => ({ dir: `.github/actions/${d.name}`, exts: ['.yml', '.yaml'] })),
 ];
@@ -90,4 +91,29 @@ test('the command line prints file:line and exits 1 on an offender', () => {
   assert.equal(code, 1);
   assert.match(out, /dirty\.yml:4: gh release create without --target/);
   assert.doesNotMatch(out, /clean\.yml/);
+});
+
+test('the spawn form: an args array that starts release, create needs a literal --target', () => {
+  const bad = ["import { spawnSync } from 'node:child_process';", "spawnSync('gh', ['release', 'create', tag, '--title', t]);", ''].join('\n');
+  assert.deepEqual(findMissingSpawnTarget(bad).map((f) => f.line), [2]);
+  assert.deepEqual(findMissingSpawnTarget("execFileSync('gh', [\"release\", \"create\", tag, \"--target\", sha]);"), []);
+  assert.deepEqual(findMissingSpawnTarget("execFile('gh', ['release', 'create', tag, '--target=main']);"), []);
+  const multi = "spawn('gh', [\n  'release',\n  'create',\n  tag,\n  '--title', t,\n]);\nspawn('gh', ['release', 'create', tag, '--target', sha]);";
+  assert.deepEqual(findMissingSpawnTarget(multi).map((f) => f.line), [1], 'the array is read across lines, and a second create is checked on its own');
+  assert.equal(findMissingSpawnTarget("spawn('gh', ['release', 'create', tag, ...flags]);").length, 1, 'a spread flag list has no literal --target');
+});
+
+test('the spawn form ignores a comment, other release verbs and a --target outside the array', () => {
+  assert.deepEqual(findMissingSpawnTarget("// spawn('gh', ['release', 'create', tag]);"), []);
+  assert.deepEqual(findMissingSpawnTarget("spawnSync('gh', ['release', 'upload', tag, f]);"), []);
+  assert.equal(findMissingSpawnTarget("spawn('gh', ['release', 'create', tag]); const x = '--target';").length, 1);
+});
+
+test('lintDirectory reads a script file for the spawn form and skips a test file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lint-rt-'));
+  writeFileSync(join(dir, 'dirty.mjs'), "spawn('gh', ['release', 'create', tag]);\n");
+  writeFileSync(join(dir, 'clean.mjs'), "spawn('gh', ['release', 'create', tag, '--target', sha]);\n");
+  writeFileSync(join(dir, 'fixture.test.mjs'), "const s = \"spawn('gh', ['release', 'create', tag])\";\n");
+  writeFileSync(join(dir, 'shell.mjs'), "const s = 'gh release create v1';\n");
+  assert.deepEqual(lintDirectory(dir, ['.mjs']).map((f) => [f.file, f.line]), [['dirty.mjs', 1]]);
 });

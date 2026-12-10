@@ -146,6 +146,7 @@ jobs:
     concurrency:
       group: vmap-publish
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     env:

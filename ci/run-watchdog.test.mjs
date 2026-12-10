@@ -70,12 +70,13 @@ test('only a job that is in progress counts for the running time; waiting and fi
 
 // A fake for every outside effect of a sweep.
 const running = (name, startedMin) => ({ name, status: 'in_progress', conclusion: null, started_at: minutesAgo(startedMin) });
-const fakeIo = ({ runs, jobs = {}, refuse = false, alerted = [], failRaise = false }) => {
+const fakeIo = ({ runs, jobs = {}, refuse = false, alerted = [], failRaise = false, finished }) => {
   const calls = [];
   return {
     calls,
     io: {
       repo: 'o/r',
+      ...(finished === undefined ? {} : { finished: (id) => { if (finished instanceof Error) throw finished; calls.push(['reread', id]); return finished; } }),
       runs: () => runs,
       jobs: (id) => { if (jobs[id] instanceof Error) throw jobs[id]; return jobs[id] ?? []; },
       cancel: (id) => { if (refuse) throw new Error('403 not allowed\nsecond line'); calls.push(['cancel', id]); },
@@ -165,6 +166,25 @@ test('an alert that cannot be raised after a cancel is reported as a failure, no
   assert.deepEqual(out.map((d) => [d.action, d.raised, d.alertFailed]), [['cancelled', false, true]]);
   assert.deepEqual(f.calls, [['cancel', 55]]);
   assert.ok(lines.some((l) => l.startsWith('::error title=Run watchdog::') && l.includes('run 55')));
+});
+
+test('a refused cancel on a run that has completed since is not alerted; a run still going, or a failed re-read, is', async () => {
+  const jobs = { 71: [running('check (public) / refresh the public layout', 85)] };
+  const f = fakeIo({ runs: [mk(71, 'sr-layout-refresh.yml', 90)], jobs, refuse: true, finished: true });
+  assert.deepEqual((await go(f)).map((d) => [d.action, d.raised, d.alertFailed]), [['ended', false, false]]);
+  assert.deepEqual(f.calls, [['reread', 71]], 'no alert is raised');
+  const still = fakeIo({ runs: [mk(71, 'sr-layout-refresh.yml', 90)], jobs, refuse: true, finished: false });
+  assert.deepEqual((await go(still)).map((d) => [d.action, d.raised]), [['failed', true]]);
+  const broken = fakeIo({ runs: [mk(71, 'sr-layout-refresh.yml', 90)], jobs, refuse: true, finished: new Error('HTTP 502') });
+  assert.deepEqual((await go(broken)).map((d) => [d.action, d.raised]), [['failed', true]]);
+  const none = fakeIo({ runs: [mk(71, 'sr-layout-refresh.yml', 90)], jobs, refuse: true });
+  assert.deepEqual((await go(none)).map((d) => d.action), ['failed'], 'an io without a re-read keeps the alert');
+});
+
+test('realIo.finished reads the run status', () => {
+  const io = (out) => realIo({ repo: 'o/r', owner: 'me', run: () => out });
+  assert.equal(io('completed\n').finished(5), true);
+  assert.equal(io('in_progress\n').finished(5), false);
 });
 
 test('the alert body of a refused cancel and of a held run say what to do', () => {
