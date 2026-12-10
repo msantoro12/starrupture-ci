@@ -250,6 +250,7 @@ test('server-map: the version object map header from the result, on the verified
   assert.ok(!/--client-feed|--base/.test(header), 'no client feed and no unverified base: the signed base is taken by published-base');
   const conv = stepOf(map, 'Make the function and global rows from the scan');
   assert.ok(conv.includes('server-scan-rows.mjs chk/server-scan.json --result chk/server-result.json --keys tool/ci/server-function-keys.txt') && conv.includes('--out out/server-scan-rows.json'));
+  assert.ok(conv.includes('--aliases tool/ci/server-name-aliases.txt'), 'the reviewed name aliases are passed to the converter');
   assert.ok(conv.includes('>> "$GITHUB_STEP_SUMMARY"'), 'the converter summary is appended to the job summary');
   assert.ok(map.indexOf('- name: Make the function and global rows from the scan') < map.indexOf('- name: Write the build line'), 'the rows are made before the header step reads them');
   const take = stepOf(map, 'Take the published server file as the base');
@@ -453,7 +454,10 @@ test('ci/server-extra-keys.txt: the gatherable keys, none of them in the gating 
 
 test('ci/server-function-keys.txt: function lines only, no duplicate, the three globals, and map-mode complete reads it', () => {
   const lines = read('ci', 'server-function-keys.txt').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
-  assert.ok(lines.length >= 29, `${lines.length} keys`);
+  assert.ok(lines.length >= 43, `${lines.length} keys`);
+  for (const k of ['FMemory::Free', 'FMassEntityQuery::~FMassEntityQuery', 'FWeakObjectPtr::operator=(FObjectPtr)', 'TSharedFragmentsContainer<FConstSharedStruct>::FindOrAdd', 'UMassActorSubsystem::GetEntityHandleFromActor']) {
+    assert.ok(lines.includes(`function ${k}`), `${k} is listed`);
+  }
   assert.equal(new Set(lines).size, lines.length, 'no key twice');
   for (const l of lines) assert.match(l, /^function \S.*\S$/, l);
   const keys = lines.map((l) => l.slice('function '.length));

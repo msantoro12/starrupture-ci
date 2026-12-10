@@ -569,7 +569,8 @@ jobs:
           set -euo pipefail
           mkdir -p out
           node tool/ci/server-scan-rows.mjs chk/server-scan.json --result chk/server-result.json --keys tool/ci/server-function-keys.txt \
-            --out out/server-scan-rows.json --summary out/server-scan-summary.md --name-check out/server-name-check.json
+            --out out/server-scan-rows.json --summary out/server-scan-summary.md --name-check out/server-name-check.json \
+            --aliases tool/ci/server-name-aliases.txt
           cat out/server-scan-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write the build line, the layout rows and the scan rows into a server header

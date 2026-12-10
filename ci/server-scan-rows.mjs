@@ -12,6 +12,8 @@
 // site) and `nameMatch` (true: the exe's PDB has the key's qualified name at exactly that rva; false: it
 // does not; null: no PDB, an unreadable one, or not a function row). A row with nameMatch false gets no row,
 // and a viaCall row gets one only with nameMatch true. A dropped key is a key with no row like any other.
+// One exception, ci/server-name-aliases.txt: a key the scanner cannot spell as the PDB does (the scanner prints no
+// symbol name and has no alias table) is kept on nameMatch false only for a build and an address a reviewer pinned there.
 // A scanner without the fields drops nothing, but its rows are not published live: --name-check records
 // the listed OK rows that lack them, and live-check refuses that record.
 //
@@ -54,22 +56,56 @@ function checkExe(scan, result) {
   }
 }
 
+// ci/server-name-aliases.txt: `<key> | <CL> | <rva>` lines, '#' comments and blank lines skipped. Each line says: on that
+// CL the PDB names the function at that rva as the key's real function, though the scanner's spelling check says no.
+// Returns Map(key -> Map(CL -> rva)).
+export function parseNameAliases(text, where = 'aliases') {
+  const out = new Map();
+  text.replace(/\r\n/g, '\n').split('\n').forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) return;
+    const at = `${where}:${i + 1}`;
+    const parts = line.split('|').map((p) => p.trim());
+    if (parts.length !== 3 || !parts[0] || !/^[0-9]+$/.test(parts[1]) || !/^0x[0-9A-Fa-f]+$/.test(parts[2])) {
+      throw new MapError(`${at}: expected "<key> | <CL> | <rva as 0x hex>"`);
+    }
+    const [key, cl, rva] = [parts[0], Number(parts[1]), Number(parts[2])];
+    if (!Number.isSafeInteger(cl) || cl < 1 || !Number.isSafeInteger(rva) || rva < 1) throw new MapError(`${at}: CL and rva must be positive numbers`);
+    const byCl = out.get(key) ?? new Map();
+    if (byCl.has(cl)) throw new MapError(`${at}: ${key} is pinned twice for CL-${cl}`);
+    byCl.set(cl, rva);
+    out.set(key, byCl);
+  });
+  return out;
+}
+
+// A row the scanner's spelling check refuses is kept only when its key is pinned for this build and everything
+// the report shows agrees with the pin: one match, not reached through a call site, and both the row's address
+// and the start of the PDB symbol holding it are the pinned rva.
+const isAddress = (v, want) => typeof v === 'string' && /^0x[0-9A-Fa-f]+$/.test(v) && Number(v) === want;
+function pinHolds(r, pin) {
+  return pin !== undefined && r.matches === 1 && r.viaCall === false && isAddress(r.rva, pin) && isAddress(r.symbolRva, pin);
+}
+
 // Why a row fails the name check, or null. A field of another type is refused: it cannot be judged.
-function nameDrop(r) {
+// pin: the rva ci/server-name-aliases.txt gives this key on this build, or undefined.
+function nameDrop(r, pin) {
   if (r.viaCall !== undefined && typeof r.viaCall !== 'boolean') throw new MapError(`${r.key}: viaCall must be true or false`);
   if (![undefined, null, true, false].includes(r.nameMatch)) throw new MapError(`${r.key}: nameMatch must be true, false or null`);
-  if (r.nameMatch === false) return "dropped: the PDB does not have the key's name at this address";
+  if (r.nameMatch === false) return pinHolds(r, pin) ? null : "dropped: the PDB does not have the key's name at this address";
   if (r.viaCall === true && r.nameMatch !== true) return 'dropped: reached through a call site and no PDB name confirms it';
   return null;
 }
 
 // Returns { rows: [{ key, kind, fp, rva }] by key, notOk: [{ key, result, matches, required, reason }], skipped: [key],
-// unchecked: [listed OK key without both name check fields], nameChecked: there are listed OK rows and none is unchecked }.
-// result: the parsed server-result.json; functionKeys: the Set of the `function` keys of ci/server-function-keys.txt.
-export function convertServerScan(scan, result, { functionKeys }) {
+// unchecked: [listed OK key without both name check fields], nameChecked: there are listed OK rows and none is unchecked,
+// aliased: [{ key, rva }] rows kept on nameMatch false by a pin }.
+// result: the parsed server-result.json; functionKeys: the Set of the `function` keys of ci/server-function-keys.txt;
+// nameAliases: parseNameAliases of ci/server-name-aliases.txt (none when absent).
+export function convertServerScan(scan, result, { functionKeys, nameAliases = new Map() }) {
   checkExe(scan, result);
   if (!Array.isArray(scan.patterns)) throw new MapError('the scan report has no patterns array');
-  const out = { rows: [], notOk: [], skipped: [], unchecked: [], nameChecked: false };
+  const out = { rows: [], notOk: [], skipped: [], unchecked: [], nameChecked: false, aliased: [] };
   let judged = 0;
   const seen = new Set();
   for (const r of scan.patterns) {
@@ -81,7 +117,8 @@ export function convertServerScan(scan, result, { functionKeys }) {
     if (r.result !== 'OK') { notOk(`the scan result is ${r.result}`); continue; }
     judged++;
     if (r.viaCall === undefined || r.nameMatch === undefined) out.unchecked.push(r.key);
-    const drop = nameDrop(r);
+    const pin = nameAliases.get(r.key)?.get(Number(result.cl));
+    const drop = nameDrop(r, pin);
     if (drop) { notOk(drop); continue; }
     const kind = kindOf(r.kind);
     // The same rule as the server header: global keys are function starts and data, the one scoped key is kind "any".
@@ -91,11 +128,13 @@ export function convertServerScan(scan, result, { functionKeys }) {
     if (isGlobalKind(kind) && fp !== 0) throw new MapError(`${r.key}: a global row has fp 0, the scan report gives ${hex8(fp)}`);
     if (!isGlobalKind(kind) && fp === 0) throw new MapError(`${r.key}: the scoped row has no fp in the scan report`);
     out.rows.push({ key: r.key, kind, fp, rva });
+    if (r.nameMatch === false) out.aliased.push({ key: r.key, rva });
   }
   out.rows.sort((a, b) => cmp(a.key, b.key));
   out.notOk.sort((a, b) => cmp(a.key, b.key));
   out.skipped.sort(cmp);
   out.unchecked.sort(cmp);
+  out.aliased.sort((a, b) => cmp(a.key, b.key));
   out.nameChecked = judged > 0 && out.unchecked.length === 0;
   return out;
 }
@@ -108,6 +147,7 @@ export const scanRowsFile = (rows) => ({
 // The job summary block: how many rows were made, and every listed key that was not.
 export function summaryOf(conv, cl) {
   const lines = ['### Server scan rows', '', `- CL-${cl}: ${conv.rows.length} function and global rows from the scan; ${conv.skipped.length} other scan rows are not server file keys`];
+  for (const a of conv.aliased) lines.push(`- row kept by ci/server-name-aliases.txt: ${a.key} (the scanner's spelling check says no; ${hex(a.rva)} is the address pinned for CL-${cl})`);
   for (const n of conv.notOk) lines.push(`- no row: ${n.key} (${n.reason}${n.matches !== undefined ? `, ${n.matches} matches` : ''})`);
   return lines.join('\n') + '\n';
 }
@@ -140,13 +180,14 @@ export function main(argv) {
     o[rest[i].slice(2)] = rest[i + 1];
   }
   if (!file || file.startsWith('--') || !o.result || !o.keys || !o.out) {
-    process.stderr.write('usage: server-scan-rows.mjs <server-scan.json> --result <server-result.json> --keys <server-function-keys.txt> --out <rows.json> [--summary <file>] [--name-check <file>]\n       server-scan-rows.mjs live-check <name check file>\n');
+    process.stderr.write('usage: server-scan-rows.mjs <server-scan.json> --result <server-result.json> --keys <server-function-keys.txt> --out <rows.json> [--summary <file>] [--name-check <file>] [--aliases <server-name-aliases.txt>]\n       server-scan-rows.mjs live-check <name check file>\n');
     return EXIT_ERROR;
   }
   const json = (p) => JSON.parse(readFileSync(p, 'utf8').replace(/^﻿/, ''));
   try {
     const result = json(o.result);
-    const conv = convertServerScan(json(file), result, { functionKeys: parseKeys(readFileSync(o.keys, 'utf8'), o.keys).functions });
+    const nameAliases = o.aliases ? parseNameAliases(readFileSync(o.aliases, 'utf8'), o.aliases) : new Map();
+    const conv = convertServerScan(json(file), result, { functionKeys: parseKeys(readFileSync(o.keys, 'utf8'), o.keys).functions, nameAliases });
     writeFileSync(o.out, JSON.stringify(scanRowsFile(conv.rows), null, 2) + '\n');
     if (o['name-check']) writeFileSync(o['name-check'], JSON.stringify({ nameChecked: conv.nameChecked, unchecked: conv.unchecked }) + '\n');
     const md = summaryOf(conv, result.cl);

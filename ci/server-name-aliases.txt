@@ -1,0 +1,14 @@
+# Server rows kept although the scanner's spelling check says no, for sr-server-check.yml.
+# ci/server-scan-rows.mjs drops a scan row whose nameMatch is false: the scanner compares the key with the name the
+# build's PDB gives the function at that address, and it prints no symbol name. Two keys keep the spelling their
+# version object map rows have always had, which is not the PDB's (the first carries the argument type, the second
+# leaves out the class it is nested in), so the scanner calls them a mismatch although the address is the PDB symbol's start.
+#
+# A line pins one key on one build to the address a reviewer checked against that build's PDB:
+#   <key> | <CL> | <rva>
+# The row is kept only when the scan says this key was found once (matches 1), not through a call site, at that rva,
+# and the PDB symbol holding the address starts at that rva. Any other build, address or key is dropped as before,
+# so a new build keeps these two rows only after someone checks the PDB and adds its line.
+#
+FWeakObjectPtr::operator=(FObjectPtr) | 131596 | 0x017445A0
+TSharedFragmentsContainer<FConstSharedStruct>::FindOrAdd | 131596 | 0x03C1DF10

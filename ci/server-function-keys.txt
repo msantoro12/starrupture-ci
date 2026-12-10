@@ -43,6 +43,21 @@ function UCrSocketSnapPlacementMethod::GetSnappedSocket
 function ACrGatherableBaseActor::DepleteResource
 function UAuItemsComponent::AddNewItem
 function ACrGameStateBase::UpdatePause
+# Mass entity and engine functions found by the server scan from CL 131596 on.
+function FCrMassPersistentEntityID::GetHandle
+function FMassEntityQuery::FMassEntityQuery
+function FMassEntityQuery::GetMatchingEntityHandles
+function FMassEntityQuery::~FMassEntityQuery
+function FMassFragmentRequirements::AddRequirement<FCrInventoryFragment>
+function FMassFragmentRequirements::AddRequirement<FTransformFragment>
+function FMassFragmentRequirements::AddTagRequirement
+function FMemory::Free
+function FMassEntityConfig::DestroyEntityTemplate
+function FMassEntityConfig::GetOrCreateEntityTemplate
+function FWeakObjectPtr::operator=(FObjectPtr)
+function TSharedFragmentsContainer<FConstSharedStruct>::FindOrAdd
+function UE::StructUtils::GetStructInstanceCrc32
+function UMassActorSubsystem::GetEntityHandleFromActor
 #
 # Globals
 function GWorld
