@@ -124,7 +124,8 @@ node ci/version-map.mjs carry-keys <keys file> --published <signed feed> --cl <C
   as absent. A row the run measured with other content stays. See `MAP-MODE.md`, "A re-measure keeps
   published rows".
 - `carry-keys` writes to `--out` the field keys of the newest published build that the key list
-  does not name, for a build the published file does not hold yet, with the keys of `--extra` added. See `MAP-MODE.md`, "Carried field keys".
+  does not name, with the keys of `--extra` added. For a build the published file already holds it writes only the
+  `--extra` keys that build has no row for. See `MAP-MODE.md`, "Carried field keys".
 
 Exit codes: 0 ok; 3 `check` found a coverage problem, or `import-published` or
 `check-preserve` holds (rows differ, rows lost); 4 the signed feed's signature does not

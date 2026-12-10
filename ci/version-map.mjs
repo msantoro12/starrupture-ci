@@ -62,8 +62,8 @@
 // and did not measure again, or measured as absent where the published row has an address (or with fewer owners);
 // a row it measured with other content stays, and check-preserve holds on it. It puts back nothing when the
 // run's build row for --cl is not the published one. carry-keys <keys file> writes (--out) the field keys of
-// the newest published build that the key list does not name, plus those of --extra (ci/extra-carry-keys.txt), for
-// a build the file does not hold yet. The retired
+// the newest published build that the key list does not name, plus those of --extra (ci/extra-carry-keys.txt). For
+// a build the file already holds it writes only the --extra keys that build has no row for. The retired
 // list is honoured by both, the changed list by restore-published. Both read the file only after its signature verifies.
 // Both lists: tab-separated `<function|field|build> <key> <CL> <reason>`, a reason on every entry;
 // see ci/retired-rows.txt.
@@ -855,7 +855,7 @@ export function restorePublished(map, published, cl, { retired = NO_ROWS, change
 // retired entry names on any build. A build the file already holds takes none from an older build:
 // restorePublished keeps its rows. `extra` (ci/extra-carry-keys.txt) joins them, under the same rules
 // except that a retired build says nothing about them. A held build (a supersede) is asked only for the
-// extra keys it has no row or absent entry for.
+// extra keys it has no row for.
 // Returns { from: the CL the keys are read against, or null when there are none, held, keys: sorted }.
 export function carriedFieldKeys(published, cl, have, { retired = NO_ROWS, extra = [] } = {}) {
   const none = { from: null, held: false, keys: [] };
@@ -863,7 +863,7 @@ export function carriedFieldKeys(published, cl, have, { retired = NO_ROWS, extra
   const held = published.builds.some((b) => b.cl === cl);
   const from = held ? cl : Math.max(...published.builds.map((b) => b.cl));
   const feed = held || retired.has('build', '-', from) ? [] : published.fields.filter((r) => r.cl === from).map((r) => r.key);
-  const served = new Set(held ? [...published.fields, ...(published.absentFields ?? [])].filter((r) => r.cl === cl).map((r) => r.key) : []);
+  const served = new Set(held ? published.fields.filter((r) => r.cl === cl).map((r) => r.key) : []);
   const keys = [...new Set([...feed, ...extra])]
     .filter((key) => !have.has(key) && !served.has(key) && !retired.hasKey('field', key))
     .sort(cmp);

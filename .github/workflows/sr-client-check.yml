@@ -2298,7 +2298,7 @@ jobs:
           # A build the published file does not hold yet is also read for the field keys that the newest published
           # build has rows for and no key list names any more (ci/MAP-MODE.md, "Carried field keys"). Only this build
           # is asked for them; out\layout-carry-keys.txt lists them and field-rows decides what each one becomes.
-          # A build the file holds (a supersede) is asked only for the extra keys it has no entry for.
+          # A build the file holds (a supersede) is asked only for the extra keys it has no row for.
           # A failure here costs the carry, never the layout.
           $scanKeys = "$work\keys-all.txt"
           $publishedFile = 'published-base\version-map-client.v1.txt'

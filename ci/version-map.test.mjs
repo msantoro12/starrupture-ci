@@ -1063,15 +1063,13 @@ test('carriedFieldKeys: extra keys join the carried ones once, unless the run li
   assert.deepEqual(carriedFieldKeys(p, 130002, new Set(['ATest::Native']), { extra, retired: list(['build', '-', '130001', 'x']) }).keys, ['UTest::Extra']);
 });
 
-test('carriedFieldKeys: a build the file holds is asked only for the extra keys it has no entry for', () => {
+test('carriedFieldKeys: a build the file holds is asked only for the extra keys it has no row for', () => {
   const p = published().read();
   const extra = ['ATest::Native', 'UTest::Extra'];
   assert.deepEqual(carriedFieldKeys(p, 130001, new Set(), { extra }), { from: 130001, held: true, keys: ['UTest::Extra'] }, 'its own row is not asked again');
   assert.deepEqual(carriedFieldKeys(p, 130001, new Set(), { extra, retired: list(['build', '-', '130001', 'x']) }).keys, ['UTest::Extra']);
   assert.deepEqual(carriedFieldKeys(p, 130001, new Set(['UTest::Extra']), { extra }).keys, [], 'the run already lists it');
   assert.deepEqual(carriedFieldKeys(p, 130001, new Set(), { extra, retired: list(['field', 'UTest::Extra', '127004', 'x']) }).keys, []);
-  const absent = { ...p, absentFields: [...(p.absentFields ?? []), { key: 'UTest::Extra', cl: 130001 }] };
-  assert.deepEqual(carriedFieldKeys(absent, 130001, new Set(), { extra }).keys, [], 'an absent entry is an answer too');
 });
 
 test('restore-published and carry-keys on the command line', () => {
