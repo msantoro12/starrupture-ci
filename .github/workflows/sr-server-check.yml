@@ -101,7 +101,7 @@ on:
         type: boolean
         default: false
       supersede:
-        description: 'Supersede (the owner sets it; empty for every ordinary run): the seq of the server file that is live now, for a second release of the same CL that ADDS rows. It lifts the already-released checks only: every published line must still be held unchanged, and the new file must change what is served. Not with rehearsal'
+        description: 'Supersede (the owner sets it; empty for every ordinary run): the seq of the server file that is live now, for a second release of the same CL that ADDS rows. It lifts the already-released checks only: the preserve check and the publish gate stand as they are (a published line may go or change only as ci/retired-rows.txt and ci/changed-rows.txt already allow), and the new file must change what is served. Not with rehearsal'
         type: string
         default: ''
 

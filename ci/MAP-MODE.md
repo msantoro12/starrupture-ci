@@ -1399,7 +1399,8 @@ default is (`.github/sr-pipeline/README.md`, "The server check's loader ref"). T
 
 **Supersede (server).** To release an already published server CL again with added rows, dispatch `sr-server-check.yml` with
 `supersede` set to the seq the live server file serves now (owner's OK, as for `live`; never `rehearsal`; without `live` it is a staging dry run).
-It lifts only the "already released" hold: every published line must still be held unchanged (`published-base.mjs preserve` and the publish gate),
+It lifts only the "already released" hold: every published line must still be held unchanged (`published-base.mjs preserve`, which keeps the
+`retired-rows.txt` and `changed-rows.txt` exceptions it has for any release; the publish gate still judges the file),
 the named seq must be a `ModLoaderServer` release of that CL in the history, and the new file must change what is served. The history entry
 `ModLoaderServer:<CL>` is replaced by the new seq and carries `supersedes`. A row that must change or go is not a supersede.
 
