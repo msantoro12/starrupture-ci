@@ -19,7 +19,7 @@ name: SR layout refresh
 # in order (a newer one replaces none, so a hand-started watcher run is never lost); scheduled polls that piled up
 # leave the work to the newest one (sr-watch.yml).
 # The first job is a cheap look, made once the group is acquired: it skips the refresh when a client check, the
-# client rig, the data extract, a symbol lookup or a private check has a run going or waiting. A Steam job
+# client rig, the data extract, a symbol lookup, a layout scan or a private check has a run going or waiting. A Steam job
 # that starts after that look can still make the refresh wait for Steam while it holds the watcher's group.
 #
 # Schedule: 04:47 UTC, away from the watcher (minutes 7 and 37), the planner (23 and 53), the weekly
@@ -59,7 +59,7 @@ jobs:
           nl=$'\n'
           for status in queued in_progress waiting pending requested; do
             found="$(gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=100" \
-              --jq '.workflow_runs[] | select(.path | test("sr-(client-check|client-rig|data-extract|symbol-lookup|private-check)[.]yml")) | "\(.name) \(.html_url)"')"
+              --jq '.workflow_runs[] | select(.path | test("sr-(client-check|client-rig|data-extract|symbol-lookup|layout-scan|private-check)[.]yml")) | "\(.name) \(.html_url)"')"
             busy+="${found:+$found$nl}"
           done
           if [ -n "$busy" ]; then

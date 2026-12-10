@@ -256,7 +256,7 @@ export function undecorate(names, { run = spawnSync, script = join(here, 'symbol
   return parsed;
 }
 
-function productVersion(exe, run = spawnSync) {
+export function productVersion(exe, run = spawnSync) {
   const r = run('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Item -LiteralPath $env:SYMBOL_LOOKUP_EXE).VersionInfo.ProductVersion'],
     { encoding: 'utf8', windowsHide: true, env: { ...process.env, SYMBOL_LOOKUP_EXE: exe } });
   return r.status === 0 ? String(r.stdout).trim() : '';
@@ -264,7 +264,7 @@ function productVersion(exe, run = spawnSync) {
 
 // ---- the lookup -------------------------------------------------------------------------------
 
-function findExe(dir) {
+export function findExe(dir) {
   const stack = [dir];
   while (stack.length) {
     const d = stack.pop();

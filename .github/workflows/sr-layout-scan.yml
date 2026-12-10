@@ -1,0 +1,266 @@
+name: SR layout scan
+
+# Reads the layout of any list of classes and members from the PDB of the current public build of
+# the StarRupture client: sr-aobscan --layout on the exe, for a key list given at dispatch. Use it
+# for a key the saved layout does not hold yet (the client check scans only the keys its sources
+# name). It scans one build and publishes nothing: no release, no branch, no comment, no feed.
+#
+# Dispatch it by hand from main (the job runs in environment steam-client, which serves main):
+#
+#   gh workflow run sr-layout-scan.yml --ref main -f keys="$(cat keys.txt)"
+#
+#   inputs
+#     keys     the keys, one per line: a class (`FIntPoint`), a member (`UCrFoo::Bar`) or a name with
+#              a template argument list (`TClassMap<EClassRepNodeMapping>::Map`). Letters, digits and
+#              underscore, `::` between names, `<` `>` `,` `*` and single spaces inside <...> only. A
+#              `#` starts a comment. At most 600 keys of at most 200 characters; anything else is
+#              refused before the download.
+#     buildid  the Steam build id the scan must be of (default: blank, any). When set and Steam
+#              installs another build, the run fails right after the install, before the scan.
+#
+#   result
+#     the run's summary (build id, CL, keys, resolved, unresolved) and artifact layout-scan-<buildid>,
+#     kept 14 days: layout-target.json (the report) and keys.txt (the checked key list).
+#
+# HOW
+#   The scanner is built from the released loader's tools/AobScan (job scanner, no secret). The job
+#   scan installs the public build with Valve's steamcmd, through the same scripts the client check,
+#   the rig and the symbol lookup use (ci/client-rig-launch.ps1 -Phase Install, ci/steam-cleanup.ps1),
+#   removes the login right after, and only then runs the scanner on the exe.
+#
+# THE STEAM SESSION
+#   Like every job that signs in to Steam, scan is in the concurrency group sr-client-rig with
+#   queue: max: one runs at a time, the others wait their turn, and a waiting one is not replaced.
+#   The update chain does not call this workflow and does not depend on it.
+#
+# SECRETS (by name; the values are never printed)
+#   STEAM_CI_USERNAME, STEAM_CI_LOGIN_CACHE, from environment steam-client. Only the secrets check,
+#   the install step and the leak gate are given them. The scan step has no secret, and the login is
+#   already removed when it runs. The leak gate checks the output folder before it is uploaded.
+#   The inputs are data: they reach a step through its environment only, are checked against a
+#   strict pattern in the first step, and never appear on a command line.
+#
+# Nothing here writes to any repository or release, and the token is read-only.
+
+run-name: SR layout scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      keys:
+        description: 'Keys to read, one per line: Class, Class::Member or a name with a <...> list; # starts a comment; at most 600'
+        type: string
+        required: true
+      buildid:
+        description: 'Steam build id the scan must be of (blank: whatever Steam installs)'
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  scanner:
+    name: Build the scanner
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      scanner_sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      # The loader's own repository and its main: the released line the client check scans with.
+      - name: Check out the loader (with its pinned Game SDK)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: StarRupture-ModLoader/StarRupture-ModLoader
+          ref: main
+          path: loader
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
+
+      - name: Build sr-aobscan (Client Release)
+        shell: pwsh
+        working-directory: loader
+        run: |
+          if (-not (Test-Path tools\AobScan\AobScan.vcxproj)) { throw 'the loader has no tools/AobScan' }
+          msbuild "tools\AobScan\AobScan.vcxproj" `
+            /p:Configuration="Client Release" `
+            /p:Platform=x64 `
+            /m /p:CL_MP=true /nodeReuse:false /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Hash the scanner
+        id: hash
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash loader\build\tools\sr-aobscan-client.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sr-aobscan-client.exe SHA-256 $h"
+          "sha256=$h" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the scanner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-aobscan-client-layout-scan
+          path: loader/build/tools/sr-aobscan-client.exe
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true
+
+  scan:
+    name: Scan the layouts
+    needs: scanner
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: steam-client
+    permissions:
+      contents: read
+    # The same group as sr-client-rig.yml, sr-data-extract.yml and sr-symbol-lookup.yml: one Steam
+    # client session per account at a time. A waiting scan is never cancelled by a newer run.
+    concurrency:
+      group: sr-client-rig
+      cancel-in-progress: false
+      queue: max
+    env:
+      BRANCH: public
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+
+      # The inputs are data: they reach the script through the environment, are checked against a
+      # strict pattern, and only the checked values go on. The key list is written to out\keys.txt.
+      - name: Check the inputs
+        id: inputs
+        shell: pwsh
+        env:
+          KEYS: ${{ inputs.keys }}
+          BUILDID: ${{ inputs.buildid }}
+          OUT_DIR: out
+        run: node ci/layout-scan.mjs check
+
+      # Without the login there is nothing to do: fail with that reason.
+      - name: Check the Steam login secrets are set
+        shell: pwsh
+        env:
+          HAS_LOGIN: ${{ secrets.STEAM_CI_LOGIN_CACHE != '' && secrets.STEAM_CI_USERNAME != '' }}
+        run: |
+          if ($env:HAS_LOGIN -ne 'true') {
+            Write-Host '::error title=Steam login::The Steam login secrets are empty: environment steam-client must hold STEAM_CI_USERNAME and STEAM_CI_LOGIN_CACHE.'
+            exit 1
+          }
+
+      # Before any login, so a script bug costs a minute, not a download.
+      - name: Check the script helpers
+        shell: pwsh
+        run: ./ci/client-rig-launch.ps1 -Check
+
+      - name: Install the game client
+        id: dl
+        timeout-minutes: 40
+        shell: pwsh
+        env:
+          STEAM_USER: ${{ secrets.STEAM_CI_USERNAME }}
+          STEAM_CACHE: ${{ secrets.STEAM_CI_LOGIN_CACHE }}
+        run: ./ci/client-rig-launch.ps1 -Phase Install -Branch $env:BRANCH
+
+      # Right after the install, ahead of everything that reads the game. Runs on a failed or
+      # cancelled run too. Only the login goes here (fatal, verified); the folder goes last.
+      - name: Remove Steam and the login from the runner
+        id: cleanup
+        if: always()
+        shell: pwsh
+        env:
+          INSTALL_DIR: ${{ steps.dl.outputs.install_dir }}
+        run: |
+          if (-not (Test-Path ./ci/steam-cleanup.ps1)) { 'The sources were not checked out, so nothing was installed.'; exit 0 }
+          ./ci/steam-cleanup.ps1 -InstallDir $env:INSTALL_DIR -Phase Login
+          exit $LASTEXITCODE
+
+      # No secret in this step's environment. Skipped if the login could not be removed. Fails the
+      # run at once when a requested build id is not the one Steam installed; prints the build id
+      # and the CL.
+      - name: Check the installed build
+        id: build
+        if: steps.cleanup.outcome == 'success' && steps.dl.outcome == 'success'
+        shell: pwsh
+        env:
+          INSTALL_DIR: ${{ steps.dl.outputs.install_dir }}
+          BUILDID: ${{ steps.inputs.outputs.want_build }}
+        run: node ci/layout-scan.mjs build
+
+      - name: Get the scanner
+        if: steps.build.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sr-aobscan-client-layout-scan
+          path: scanner
+
+      # No secret in this step's environment.
+      - name: Read the layouts
+        id: scan
+        if: steps.build.outcome == 'success'
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          EXE: ${{ steps.build.outputs.exe }}
+          SCANNER_SHA256: ${{ needs.scanner.outputs.scanner_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scanner = 'scanner\sr-aobscan-client.exe'
+          if ((Get-FileHash $scanner -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:SCANNER_SHA256) { throw 'sr-aobscan-client.exe is not the one the scanner job made' }
+          $ErrorActionPreference = 'Continue'
+          & $scanner $env:EXE --layout out\keys.txt --json > out\layout-target.json
+          $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          # 1 is "some key did not resolve", a result; more is a failed scan.
+          if ($code -gt 1) { throw "sr-aobscan --layout failed (exit $code)" }
+          "sr-aobscan exit code: $code"
+
+      # The only step after the install that is given the login, and it only reads files.
+      - name: Leak gate
+        id: leak
+        if: always() && steps.scan.outcome != 'skipped'
+        shell: pwsh
+        env:
+          STEAM_USER: ${{ secrets.STEAM_CI_USERNAME }}
+          STEAM_CACHE: ${{ secrets.STEAM_CI_LOGIN_CACHE }}
+        run: ./ci/leak-gate.ps1 -Path out -Strict
+
+      # Counts and the keys that did not resolve: the checked key list and the scanner's own words.
+      - name: Write the summary
+        if: steps.scan.outcome == 'success' && steps.leak.outcome == 'success'
+        shell: pwsh
+        env:
+          OUT_DIR: out
+          BUILD_ID: ${{ steps.build.outputs.buildid }}
+          BUILD_CL: ${{ steps.build.outputs.cl }}
+        run: node ci/layout-scan.mjs summary
+
+      - name: Upload the result
+        if: steps.scan.outcome == 'success' && steps.leak.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.build.outputs.artifact_name }}
+          path: out
+          retention-days: 14
+          overwrite: true
+          if-no-files-found: error
+
+      # The Steam install folder, last: the login is already gone, so a folder that stays locked
+      # is a warning, never a failure.
+      - name: Remove the Steam folder
+        if: always()
+        shell: pwsh
+        env:
+          INSTALL_DIR: ${{ steps.dl.outputs.install_dir }}
+        run: |
+          if (-not (Test-Path ./ci/steam-cleanup.ps1)) { 'The sources were not checked out, so nothing was installed.'; exit 0 }
+          ./ci/steam-cleanup.ps1 -InstallDir $env:INSTALL_DIR -Phase Folder
+          exit 0
