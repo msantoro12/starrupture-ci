@@ -2876,7 +2876,7 @@ test('publish job: the chain seq must still rise above the live seq, the plan mu
   let r = runPublishStep(fx, step);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(readFileSync(join(fx.dir, 'last-seq.txt'), 'utf8').trim(), '100');
-  assert.ok(callsOf(fx.dir).some((c) => /^version-map export-feed chain\/version_map\.generated\.h --out feed\.again\.txt$/.test(c)), 'cut again from the chain header');
+  assert.ok(callsOf(fx.dir).some((c) => /^version-map export-feed chain\/version_map\.generated\.h --out feed\.again\.txt --held tool\/ci\/held-keys\.txt --published live\/version-map-client\.v1\.txt$/.test(c)), 'cut again from the chain header, held keys left out');
   // The plan states the same seq: fine.
   fx = publishFixture({ planSeq: 200 });
   assert.equal(runPublishStep(fx, step).status, 0);
