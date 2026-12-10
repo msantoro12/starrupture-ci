@@ -1,5 +1,6 @@
 # Held keys: measured, but not yet proven in a game test. A publish adds no row for a key listed here, on
-# any build: the file keeps only the rows the published one already has (ci/MAP-MODE.md, "Held keys").
+# any build, to a published file or to the loader header, and a held key stops no publish
+# (ci/MAP-MODE.md, "Held keys").
 # One key per line holds it in the client and server files; "<key> client" or "<key> server" holds one.
 # To release a key, delete its line.
 FActorInstanceHandle::ManagerInterface
@@ -10,7 +11,8 @@ UCrMassBuildingSpawnerSubsystem::LastSpawnFrame
 ACrAPHelper::SnapState
 FCrHelperSnapState
 FCrHelperSnapState::SnappedActors
-# Published on the server file already.
+# Client only: it is on the server file already.
 TClassMap<EClassRepNodeMapping>::Map client
+# Function keys.
 UMassVisualizationComponent::FindOrAddVisualDesc
 UCrMassBuildingRepresentationSubsystem::RegisterPillarNavigation

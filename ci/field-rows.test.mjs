@@ -860,3 +860,18 @@ test('extra carry keys over hand rows: equal values pass and add nothing, a diff
   assert.equal(other.text, null);
   assert.ok(other.problems.some((p) => p.includes(EXTRA[1])));
 });
+
+test('a held key gets no row and gates nothing: not gone, not unreadable, not asked of anyone', () => {
+  const n = next().map((e) => (e.key === 'UCrGameInstance::ServerSessionName' ? { key: e.key, result: 'BITFIELD' } : e));
+  const held = new Set(['UCrGameInstance::ServerSessionName', 'UCrOld::Removed', 'ACrCrafter::CraftComponent']);
+  const blocked = fieldRows(header(), { cl: 130000, keys: keys(), next: n, base: base() });
+  assert.equal(blocked.text, null, 'without the hold the unreadable native key refuses the rows');
+  const out = fieldRows(header(), { cl: 130000, keys: keys(), next: n, base: base(), held });
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.absent, []);
+  assert.deepEqual(out.degraded, {});
+  for (const key of held) assert.equal(row(out.text, key), undefined, key);
+  assert.deepEqual(parse(out.text).absentFields ?? [], []);
+  assert.ok(['UCrGameInstance', 'UCrOld', 'ACrCrafter'].every((c) => out.covered.includes(c)), 'decide counts the class as settled');
+  assert.ok(out.notes.some((x) => x.startsWith('UCrOld::Removed: held')));
+});

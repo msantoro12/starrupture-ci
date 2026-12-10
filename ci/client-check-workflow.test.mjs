@@ -5597,3 +5597,12 @@ echo "$PERM"
     assert.equal(bad.calls, '');
   }
 });
+
+test('held keys: the header writers and gates take --held, and each feed export holds them', () => {
+  const mm = job('map-mode');
+  assert.match(mm, /map-mode\.mjs write "\$header" [^\n]*--held tool\/ci\/held-keys\.txt/);
+  assert.match(mm, /map-mode\.mjs complete "\$header" [^\n]*--held tool\/ci\/held-keys\.txt/);
+  assert.match(mm, /field-rows\.mjs write [^\n]*\n[^\n]*--held tool\/ci\/held-keys\.txt/);
+  const exports = [...wf.matchAll(/held=\(--held tool\/ci\/held-keys\.txt\)\n[^\n]*held\+=\(--published [^\n]*\n[^\n]*version-map\.mjs export-feed [^\n]*"\$\{held\[@\]\}"\n/g)];
+  assert.equal(exports.length, [...wf.matchAll(/version-map\.mjs export-feed /g)].length);
+});

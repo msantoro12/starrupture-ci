@@ -3119,7 +3119,7 @@ jobs:
           published_flag=()
           if [ -f published-base/version-map-client.v1.txt ]; then published_flag=(--published published-base/version-map-client.v1.txt --retired tool/ci/retired-rows.txt); fi
           # A test run measures a CL already in the table again; any other run refuses it.
-          node tool/ci/map-mode.mjs write "$header" --input observations.json --report map-mode-report.json --remeasure "$TEST_AUTOPILOT" "${published_flag[@]}" || status=$?
+          node tool/ci/map-mode.mjs write "$header" --input observations.json --report map-mode-report.json --remeasure "$TEST_AUTOPILOT" --held tool/ci/held-keys.txt "${published_flag[@]}" || status=$?
           cp "$header" version_map.generated.h
           if [ "$status" -ne 0 ]; then echo "::error::map mode refused the update (exit $status); see the log and map-mode-report.json"; exit "$status"; fi
           # The gate: every function key with a row on an earlier CL has one on this CL, present
@@ -3127,7 +3127,7 @@ jobs:
           # cause (which keys, how many); the error annotation is what the alert shows.
           cl="$(node -p "JSON.parse(require('fs').readFileSync('observations.json', 'utf8')).cl")"
           complete=0
-          cause="$(node tool/ci/map-mode.mjs complete "$header" --cl "$cl" --report map-mode-report.json)" || complete=$?
+          cause="$(node tool/ci/map-mode.mjs complete "$header" --cl "$cl" --report map-mode-report.json --held tool/ci/held-keys.txt)" || complete=$?
           echo "$cause"
           if [ "$complete" -eq 3 ]; then echo "::error::$cause"; elif [ "$complete" -ne 0 ]; then echo "::error::the completeness check failed (exit $complete); see the log"; fi
           exit "$complete"
@@ -3220,7 +3220,7 @@ jobs:
           if [ -f res/layout-carry-keys.txt ]; then carry=(--carry-keys res/layout-carry-keys.txt); fi
           fr=0
           node tool/ci/field-rows.mjs write "$header" --cl "$cl" --next res/layout-target.json "${base[@]}" "${missing[@]}" "${carry[@]}" \
-            --native-keys tool/ci/native-keys.txt --layout-keys res/layout-keys.txt --uses res/layout-uses.txt --sources commits.json --report field-rows.json || fr=$?
+            --native-keys tool/ci/native-keys.txt --layout-keys res/layout-keys.txt --uses res/layout-uses.txt --sources commits.json --held tool/ci/held-keys.txt --report field-rows.json || fr=$?
           echo "field-rows: exit $fr"
           if [ "$fr" -ne 0 ] && [ "$fr" -ne 3 ]; then echo "::error::field-rows failed (exit $fr): no member rows were written and no report exists; failing the job"; exit "$fr"; fi
           # A test run measured a build the published file already holds, and dropped its rows first. A published row the run

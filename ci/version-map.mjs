@@ -52,6 +52,8 @@
 // server, see "Dedicated server" in ci/VERSION-MAP.md) is exported the same way, with --server.
 // --held <list> (ci/held-keys.txt) keeps the listed keys out of the file: for a listed key it writes only
 // the rows --published already has, as published (none without --published). The header is not changed.
+// map-mode.mjs write and complete and field-rows.mjs write take --held <list> too: a held key gets no
+// new row in the loader header and gates nothing there.
 // import-published makes the published feed part of the header: it adds every build line and row the
 // signed feed has and the header lacks, so the next export carries them. The feed is read only after
 // its signature verifies (--allow-test-key accepts the TEST key, for test runs). A row both hold with
@@ -595,7 +597,8 @@ export function parseHeld(text, where = 'held keys') {
     const line = raw.trim();
     if (!line || line.startsWith('#')) return;
     const m = /^(.+?)(?:\s+(client|server))?$/.exec(line);
-    need(isText(m[1]), `${where}:${i + 1}: expected "<key>", "<key> client" or "<key> server"`);
+    // A space outside <...> is a mistyped suffix: read as part of the key, it would hold nothing.
+    need(isText(m[1]) && !/\s/.test(m[1].replace(/<.*>/, '')), `${where}:${i + 1}: expected "<key>", "<key> client" or "<key> server"`);
     for (const file of m[2] ? [m[2]] : ['client', 'server']) held[file].add(m[1]);
   });
   return held;
@@ -1160,6 +1163,10 @@ export function main(argv) {
       out = withoutHeld(map, keys, published);
       const left = map.functions.length + map.fields.length - out.functions.length - out.fields.length;
       process.stderr.write(`version-map: ${left} rows of held keys are not written\n`);
+      // Named, so a misspelt key shows: it holds nothing.
+      const known = new Set([...map.functions, ...map.fields].map((r) => r.key));
+      const unmatched = [...keys].filter((k) => !known.has(k));
+      if (unmatched.length) process.stderr.write(`version-map: held keys with no row in ${file}: ${unmatched.join(', ')}\n`);
     }
     const text = exportFeed(out);
     writeFileSync(opt.out, text);

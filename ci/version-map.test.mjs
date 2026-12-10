@@ -1357,3 +1357,31 @@ test('the committed held list reads, and holds the server-published class map ke
   assert.ok(h.client.has('FCrHelperSnapState') && h.server.has('FCrHelperSnapState'));
   for (const key of ['AActor::bAlwaysRelevant', 'APlayerController::PlayerState', 'UObject::ClassPrivate']) assert.ok(!h.client.has(key) && !h.server.has(key), key);
 });
+
+test('parseHeld refuses a space outside <...>: a mistyped suffix would hold nothing', () => {
+  for (const line of ['A::b Client', 'A::b  clients', 'A::b client extra']) assert.throws(() => parseHeld(line), /expected "<key>"/, line);
+  assert.deepEqual([...parseHeld('TMap<A, B>::C server').server], ['TMap<A, B>::C']);
+});
+
+test('export-feed --held --published: a signed file keeps its rows of a held key; a held key with no row is named', () => {
+  // The header holds the published row of the held key and a new one on an older build.
+  const key = 'ATest::Native';
+  const header = parse(fixture('loader.h'));
+  addBuild(header, { cl: 130001, stamp: 0x55555555, size: 0x05000000, source: 'node-signed fixture' });
+  for (const cl of [128786, 130001]) addField(header, { key, cl, offset: 0x50, size: 4, mask: 0 });
+  const s = scratch({ 'h.h': emit(header), 's.h': fixture('server.h'), 'held.txt': `${key}\nUTest::Misspelt\n`, 'k1.txt': k1Fixture() });
+  const lines = (text) => text.split('\n').filter((l) => l.startsWith(`field\t${key}\t`));
+  try {
+    const out = ['--out', s.path('feed.txt'), '--held', s.path('held.txt')];
+    const r = run('export-feed', s.path('h.h'), ...out, '--published', s.path('k1.txt'), '--allow-test-key');
+    assert.equal(r.code, 0, r.err);
+    assert.ok(lines(k1Fixture()).length > 0);
+    assert.deepEqual(lines(readFileSync(s.path('feed.txt'), 'utf8')), lines(k1Fixture()));
+    assert.match(r.err, /held keys with no row in .*: UTest::Misspelt/);
+    const server = run('export-feed', s.path('s.h'), ...out, '--server');
+    assert.equal(server.code, 0, server.err);
+    assert.deepEqual(lines(readFileSync(s.path('feed.txt'), 'utf8')), []);
+    // The client's file is not taken as the server's published base.
+    assert.notEqual(run('export-feed', s.path('s.h'), ...out, '--server', '--published', s.path('k1.txt'), '--allow-test-key').code, 0);
+  } finally { s.done(); }
+});

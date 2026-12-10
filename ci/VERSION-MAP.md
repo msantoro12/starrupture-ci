@@ -61,7 +61,7 @@ node ci/version-map.mjs replace-build <header> --cl <CL> --stamp <hex> --size <h
 node ci/version-map.mjs remove-key <header> --key <key>
 node ci/version-map.mjs prune <header> --keep <CL>[,<CL>...]
 node ci/version-map.mjs check <header> [--keys <keys.txt>]...
-node ci/version-map.mjs export-feed <header> --out <file>
+node ci/version-map.mjs export-feed <header> --out <file> [--server] [--held <list> [--published <signed feed>]]
 node ci/version-map.mjs import-published <header> --published <signed feed> [--retired <file>] [--changed <file>]
 node ci/version-map.mjs check-preserve <feed> --published <signed feed> [--retired <file>] [--changed <file>]
 node ci/version-map.mjs restore-published <header> --published <signed feed> --cl <CL> [--retired <file>]
@@ -111,7 +111,8 @@ node ci/version-map.mjs carry-keys <keys file> --published <signed feed> --cl <C
   below and prints one line per problem. `--keys` may be given once per tracked
   component; the rule then runs over the union of the lists.
 - `export-feed` writes the loader map as the feed (below) to `--out`, which must
-  not be the header. Every CL in the header goes into the feed, and a feed over
+  not be the header. Every CL in the header goes into the feed (`--held <list>`
+  keeps only the `--published` rows of the keys in `ci/held-keys.txt`), and a feed over
   the size cap (`FEED_MAX_BYTES`, 1,040,000 bytes, under the 1 MiB loaders from v1.23.0
   accept) is refused with its size.
 - `import-published` adds to the header every build line and row of the signed feed

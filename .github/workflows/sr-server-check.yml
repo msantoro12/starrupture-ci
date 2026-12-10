@@ -617,7 +617,7 @@ jobs:
           CL: ${{ steps.res.outputs.cl }}
         run: |
           set -euo pipefail
-          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --keys tool/ci/server-keys.txt --report out/complete-report.json \
+          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --held tool/ci/held-keys.txt --keys tool/ci/server-keys.txt --report out/complete-report.json \
             || { echo "::error::a layout key has no row for CL-$CL in the server header (the keys are listed above); nothing was made from this run"; exit 2; }
 
       # Reported, not gating: the scan finds the globals and the loader's own function rows; the other function keys have no scanner row yet.
@@ -627,7 +627,7 @@ jobs:
         run: |
           set -uo pipefail
           code=0
-          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --keys tool/ci/server-function-keys.txt --report out/function-keys.json > function-keys.txt 2>&1 || code=$?
+          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --held tool/ci/held-keys.txt --keys tool/ci/server-function-keys.txt --report out/function-keys.json > function-keys.txt 2>&1 || code=$?
           cat function-keys.txt
           case "$code" in 0|3) ;; *) echo "::error::map-mode complete exited $code on the function key list"; exit 2 ;; esac
           { echo "### Server function and global keys"; echo; sed 's/^/    /' function-keys.txt; echo; echo "Not gating: the scan makes the rows of the keys the loader's scanner knows; server-row-alert raises the others."; } >> "$GITHUB_STEP_SUMMARY"
@@ -643,7 +643,7 @@ jobs:
           set -uo pipefail
           if [ "$CL" = "$BASELINE_CL" ]; then echo "CL-$CL is the loader's own baseline; its rows are not required."; exit 0; fi
           code=0
-          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --keys tool/ci/server-required-rows.txt > required-rows.txt 2>&1 || code=$?
+          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --held tool/ci/held-keys.txt --keys tool/ci/server-required-rows.txt > required-rows.txt 2>&1 || code=$?
           cat required-rows.txt
           case "$code" in
             0) ;;

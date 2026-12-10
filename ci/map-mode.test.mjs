@@ -1288,3 +1288,21 @@ test('server: a Translation sized from reflection (0x18) gets its row', () => {
   const found = parse(out.text).fields.find((r) => r.key === 'FTransform::Translation');
   assert.deepEqual([found.cl, found.offset, found.size, found.mask], [127004, 32, 24, 0]);
 });
+
+test('write and complete with --held: a held function key gets no row, refuses nothing and is not asked for', () => {
+  const input = base();
+  const rows = input.components[0].releases[0].rows;
+  rows[0] = failed('GWorld', 'data', { required: true });
+  const dir = scratch({});
+  const [h, held, inp] = ['h.h', 'held.txt', 'in.json'].map((f) => join(dir, f));
+  writeFileSync(held, 'GWorld\n');
+  writeFileSync(inp, JSON.stringify(input));
+  const tool = (...args) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', windowsHide: true });
+  writeFileSync(h, header());
+  assert.equal(tool('write', h, '--input', inp).status, 3, 'without the hold the missing required key refuses the write');
+  const r = tool('write', h, '--input', inp, '--held', held);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!parse(readFileSync(h, 'utf8')).functions.some((x) => x.key === 'GWorld' && x.cl === 130000));
+  assert.match(tool('complete', h, '--cl', '130000').stderr, /missing: GWorld/);
+  assert.doesNotMatch(tool('complete', h, '--cl', '130000', '--held', held).stderr, /GWorld/);
+});

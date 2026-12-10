@@ -543,3 +543,11 @@ test('gate: each signing of a server file comes right after the publish gate on 
   }
   assert.ok(map.includes('out/server-result.json'), 'the publish job gets the scanned exe identity');
 });
+
+test('held keys: each completeness gate takes --held, and each feed export holds them', () => {
+  const gates = [...wf.matchAll(/map-mode\.mjs complete out\/server\.h [^\n]*/g)].map((m) => m[0]);
+  assert.equal(gates.length, 3);
+  for (const g of gates) assert.ok(g.includes('--held tool/ci/held-keys.txt'), g);
+  const exports = [...wf.matchAll(/held=\(--held tool\/ci\/held-keys\.txt\)\n[^\n]*held\+=\(--published [^\n]*\n[^\n]*version-map\.mjs export-feed [^\n]*"\$\{held\[@\]\}"\n/g)];
+  assert.equal(exports.length, [...wf.matchAll(/version-map\.mjs export-feed /g)].length);
+});
