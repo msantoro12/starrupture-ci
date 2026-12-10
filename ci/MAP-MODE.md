@@ -1415,6 +1415,12 @@ so staging and rehearsal runs work as before, but a `live` run is refused: `serv
 OK row carried both fields (`server-name-check.json`) and `server-publish` checks it (`server-scan-rows.mjs live-check`)
 before it reads the signing key.
 
+One reviewed exception: `ci/server-name-aliases.txt` pins a key to one CL and one address (`<key> | <CL> | <rva>`) for a
+function whose key spelling the scanner cannot match to the PDB's (the scanner prints no symbol name and has no alias
+table). On such a row `server-scan-rows.mjs` keeps a `nameMatch` false row only when the scan found the key once, not
+through a call site, at that rva, and the PDB symbol holding it starts at that rva; the summary names the row. Any other
+CL, address or key is dropped as above, so a new build keeps those rows only after a reviewer checks its PDB and adds a line.
+
 A key of `ci/server-function-keys.txt` with no row also raises a pipeline alert; every other row is made and
 uploaded as usual. The job `server-row-alert` runs after a good `server-map` (`ci/pipeline-alert.mjs rows`) and
 opens, or comments on, the issue "SR server version object map: listed functions have no row", naming the build, the CL and the

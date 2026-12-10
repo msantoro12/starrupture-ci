@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MapError, parseKeys } from './version-map.mjs';
 import { serverMode } from './map-mode.mjs';
-import { convertServerScan, liveRefusal, scanRowsFile, summaryOf } from './server-scan-rows.mjs';
+import { convertServerScan, liveRefusal, parseNameAliases, scanRowsFile, summaryOf } from './server-scan-rows.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(here, 'server-scan-rows.mjs');
@@ -259,4 +259,112 @@ test('live-check: passes a checked record only; unchecked, missing and unreadabl
   const bad = join(dir, 'bad.json');
   writeFileSync(bad, 'not json');
   assert.equal(live(bad).status, 2);
+});
+
+// ---- the name aliases (ci/server-name-aliases.txt) -----------------------------------------------
+
+const WEAK = 'FWeakObjectPtr::operator=(FObjectPtr)';
+const SHARED = 'TSharedFragmentsContainer<FConstSharedStruct>::FindOrAdd';
+const CL_NEW = 131596;
+const WEAK_RVA = 0x017445A0;
+const aliasesFile = () => join(here, 'server-name-aliases.txt');
+const realAliases = () => parseNameAliases(readFileSync(aliasesFile(), 'utf8'), aliasesFile());
+const RESULT_NEW = { ...RESULT, cl: CL_NEW };
+
+// A scan of CL 131596 with a row for each aliased key as the scanner writes it: found once, direct, the PDB's symbol
+// starts at the row's address, and the spelling check says no. `edits` changes one key's row by key.
+const aliasScan = (edits = {}) => {
+  const scan = named();
+  scan.exe = { ...scan.exe, cl: CL_NEW };
+  const base = scan.patterns.find((r) => r.key === PE);
+  const row = (key, rva) => ({ ...base, key, name: key, matches: 1, rva: `0x${rva.toString(16).toUpperCase()}`, symbolRva: `0x${rva.toString(16).toUpperCase()}`, viaCall: false, nameMatch: false, ...edits[key] });
+  Object.assign(base, edits[PE]);
+  scan.patterns.push(row(WEAK, WEAK_RVA), row(SHARED, 0x03C1DF10));
+  return scan;
+};
+const convertAliased = (scan, aliases = realAliases()) => convertServerScan(scan, RESULT_NEW, { functionKeys: functionKeys(), nameAliases: aliases });
+
+test('aliases: the file holds the two keys the scanner spells differently, each for CL-131596, and both are listed function keys', () => {
+  const a = realAliases();
+  assert.deepEqual([...a.keys()].sort(), [SHARED, WEAK].sort());
+  assert.deepEqual([...a.get(WEAK)], [[CL_NEW, WEAK_RVA]]);
+  assert.deepEqual([...a.get(SHARED)], [[CL_NEW, 0x03C1DF10]]);
+  for (const k of a.keys()) assert.ok(functionKeys().has(k), k);
+});
+
+test('aliases: a pinned key is kept on nameMatch false when the build, address and symbol start agree, and the summary says so', () => {
+  const out = convertAliased(aliasScan());
+  assert.deepEqual(out.rows.filter((r) => [WEAK, SHARED].includes(r.key)).map((r) => [r.key, r.rva]), [[WEAK, WEAK_RVA], [SHARED, 0x03C1DF10]]);
+  assert.deepEqual(out.aliased.map((a) => a.key), [WEAK, SHARED]);
+  assert.deepEqual(out.notOk, []);
+  assert.equal(out.nameChecked, true);
+  assert.match(summaryOf(out, CL_NEW), /- row kept by ci\/server-name-aliases\.txt: FWeakObjectPtr::operator=\(FObjectPtr\) .*0x17445A0 is the address pinned for CL-131596/);
+  const confirmed = convertAliased(aliasScan({ [WEAK]: { nameMatch: true }, [SHARED]: { nameMatch: true } }));
+  assert.equal(confirmed.rows.length, out.rows.length);
+  assert.deepEqual(confirmed.aliased, [], 'a confirmed row is not an alias row');
+});
+
+test('aliases: the row is dropped when the address, the symbol start, the match count, the call site or the build is not the pinned one', () => {
+  const other = '0x17445B0';
+  const drops = {
+    'another address': { rva: other, symbolRva: other },
+    'the symbol starts elsewhere': { symbolRva: '0x17445A0'.replace('A0', '90') },
+    'no symbolRva': { symbolRva: undefined },
+    'two matches': { matches: 2 },
+    'a call site': { viaCall: true },
+    'no viaCall': { viaCall: undefined },
+    'no PDB answer': { nameMatch: null, viaCall: true },
+  };
+  for (const [why, edit] of Object.entries(drops)) {
+    const out = convertAliased(aliasScan({ [WEAK]: edit }));
+    assert.ok(!keysOf(out).includes(WEAK), why);
+    if (edit.nameMatch !== null) assert.match(summaryOf(out, CL_NEW), /- no row: FWeakObjectPtr::operator=\(FObjectPtr\) \(dropped: the PDB does not have the key's name at this address/, why);
+    assert.ok(keysOf(out).includes(SHARED), `${why}: the other pinned key is unaffected`);
+  }
+  // Another build: a pin for CL-131596 does nothing for a scan of another CL.
+  const scan = aliasScan();
+  scan.exe = { ...scan.exe, cl: 127004 };
+  assert.ok(!keysOf(convertServerScan(scan, RESULT, { functionKeys: functionKeys(), nameAliases: realAliases() })).includes(WEAK));
+});
+
+test('aliases: a key that is not pinned is dropped on nameMatch false exactly as before, even at a pinned address', () => {
+  const scan = aliasScan({ [PE]: { nameMatch: false, matches: 1 } });
+  const out = convertAliased(scan);
+  assert.ok(!keysOf(out).includes(PE));
+  assert.match(summaryOf(out, CL_NEW), /- no row: UObject::ProcessEvent \(dropped: the PDB does not have the key's name at this address/);
+  // The same scan with no alias list: both aliased keys are dropped like any other nameMatch false row.
+  const none = convertAliased(aliasScan(), new Map());
+  assert.ok(![WEAK, SHARED].some((k) => keysOf(none).includes(k)));
+  assert.deepEqual(none.aliased, []);
+  // A pin for another key's name does not carry over: the pin is per key.
+  const moved = parseNameAliases(`${PE} | ${CL_NEW} | 0x${WEAK_RVA.toString(16)}\n`);
+  assert.ok(!keysOf(convertAliased(aliasScan(), moved)).includes(WEAK));
+});
+
+test('aliases: the file format refuses a malformed line, a repeated pin and a bad number', () => {
+  assert.equal(parseNameAliases('# comment\n\n').size, 0);
+  assert.throws(() => parseNameAliases('Key::A | 131596\n'), /expected/);
+  assert.throws(() => parseNameAliases('Key::A | 131596 | 1234\n'), /expected/);
+  assert.throws(() => parseNameAliases('Key::A | x | 0x10\n'), /expected/);
+  assert.throws(() => parseNameAliases('Key::A | 131596 | 0x0\n'), /positive/);
+  assert.throws(() => parseNameAliases('Key::A | 131596 | 0x10\nKey::A | 131596 | 0x20\n'), /pinned twice/);
+  assert.deepEqual([...parseNameAliases('Key::A | 1 | 0x10\nKey::A | 2 | 0x20\n').get('Key::A')], [[1, 16], [2, 32]]);
+});
+
+test('aliases: the command reads --aliases and keeps the pinned rows; without it they are dropped', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ssr-alias-'));
+  const scanPath = join(dir, 'scan.json');
+  const resultPath = join(dir, 'server-result.json');
+  writeFileSync(scanPath, JSON.stringify(aliasScan()));
+  writeFileSync(resultPath, JSON.stringify(RESULT_NEW));
+  const go = (...extra) => {
+    const out = join(dir, `rows${extra.length}.json`);
+    const r = spawnSync(process.execPath, [TOOL, scanPath, '--result', resultPath, '--keys', KEYS_FILE, '--out', out, ...extra], { encoding: 'utf8', windowsHide: true });
+    assert.equal(r.status, 0, r.stderr);
+    return { stdout: r.stdout, keys: JSON.parse(readFileSync(out, 'utf8')).patterns.map((p) => p.key) };
+  };
+  const withAliases = go('--aliases', aliasesFile());
+  assert.ok([WEAK, SHARED].every((k) => withAliases.keys.includes(k)));
+  assert.match(withAliases.stdout, /row kept by ci\/server-name-aliases\.txt/);
+  assert.ok(![WEAK, SHARED].some((k) => go().keys.includes(k)));
 });
