@@ -391,7 +391,7 @@ test('ci/server-keys.txt: one key per line, a class or Class::Member, no duplica
 
 test('ci/server-extra-keys.txt: the gatherable keys, none of them in the gating list', () => {
   const lines = read('ci', 'server-extra-keys.txt').split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
-  assert.deepEqual(lines, [
+  assert.deepEqual(lines.slice(0, 8), [
     'FCrMinedResource',
     'FCrMinedResource::Count',
     'TClassMap<EClassRepNodeMapping>::Map',
@@ -401,6 +401,9 @@ test('ci/server-extra-keys.txt: the gatherable keys, none of them in the gating 
     'FMassEntityManager::ConstSharedFragmentsContainer',
     'FHttpServerRequest::Verb',
   ]);
+  assert.equal(lines.length, 92, 'keys listed');
+  assert.equal(new Set(lines).size, lines.length, 'no key twice');
+  for (const k of lines) assert.match(k, /^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)?(?:<[^>]*>::[A-Za-z_][A-Za-z0-9_]*)?$/, k);
   const layout = new Set(read('ci', 'server-keys.txt').split('\n').map((l) => l.trim()));
   assert.ok(!lines.some((k) => layout.has(k)), 'an extra key does not gate');
 });
