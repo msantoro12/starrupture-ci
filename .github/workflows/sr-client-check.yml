@@ -3453,7 +3453,10 @@ jobs:
           # Path M: the feed, every CL in the header, signed with the TEST key and verified. The export
           # refuses a feed over the size cap itself (FEED_MAX_BYTES in ci/version-map.mjs, below the
           # 1 MiB loaders from v1.23.0 accept) and names its size.
-          node tool/ci/version-map.mjs export-feed "$header" --out feed.txt
+          # Keys in ci/held-keys.txt get no new row: for them the feed holds only what the published file has.
+          held=(--held tool/ci/held-keys.txt)
+          if [ -f published/version-map-client.v1.txt ]; then held+=(--published published/version-map-client.v1.txt); fi
+          node tool/ci/version-map.mjs export-feed "$header" --out feed.txt "${held[@]}"
           # With the published feed in the base, the new feed must still hold every published line unchanged (a
           # row in ci/retired-rows.txt or ci/changed-rows.txt excepted). The file is the one on the release now,
           # read again above. A loss or change ends the chain here in a HOLD that names the rows: nothing is
@@ -3755,7 +3758,9 @@ jobs:
             echo "::error::the chain's seq $CHAIN_SEQ no longer rises above the published seq $last_seq (another publish landed since); nothing was signed, the chain has to run again"; exit 2
           fi
           # The feed is cut again from the chain's header. It must be the feed the chain staged, byte for byte.
-          node tool/ci/version-map.mjs export-feed chain/version_map.generated.h --out feed.again.txt
+          held=(--held tool/ci/held-keys.txt)
+          if [ -f live/version-map-client.v1.txt ]; then held+=(--published live/version-map-client.v1.txt); fi
+          node tool/ci/version-map.mjs export-feed chain/version_map.generated.h --out feed.again.txt "${held[@]}"
           cmp -s chain/feed.txt feed.again.txt || { echo "::error::the feed the chain staged differs from the export of the chain's header; nothing was signed, the chain has to run again"; exit 2; }
           # With the published feed in the base: the feed to sign must still hold every line of the file that is
           # live now (read again above), a row in ci/retired-rows.txt or ci/changed-rows.txt excepted. The chain

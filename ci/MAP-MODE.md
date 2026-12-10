@@ -842,6 +842,13 @@ with that line. Nothing is signed or published. Check the Steam build id of the 
 
 After the fix is on `main`, run again (`gh workflow run sr-watch.yml --ref main -f force=true`).
 
+**Held keys.** `ci/held-keys.txt` lists keys that are measured but not yet proven in a game test. The
+chain still measures them and writes them in its header, and `version-map.mjs export-feed --held` leaves
+them out of the client and server files: for a held key a file carries only the rows the published one
+already has, exactly as published. So a held key adds no row, changes none, removes none and never holds
+a publish. A line is `<key>` for both files, or `<key> client` / `<key> server` for one. To release a key,
+delete its line; the next run that publishes a build writes its rows.
+
 ## Staging and promotion (dry run)
 
 A build that passed the chain and is not on `public` yet is staged, and promoted when public flips to the

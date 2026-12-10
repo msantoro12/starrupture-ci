@@ -657,7 +657,10 @@ jobs:
           CL: ${{ steps.res.outputs.cl }}
         run: |
           set -euo pipefail
-          node tool/ci/version-map.mjs export-feed out/server.h --out out/server.feed.txt --server
+          # Keys in ci/held-keys.txt get no new row: for them the file holds only what the published one has.
+          held=(--held tool/ci/held-keys.txt)
+          if [ "$FIRST_PUBLISH" != true ]; then held+=(--published published-base/version-map-server.v1.txt); fi
+          node tool/ci/version-map.mjs export-feed out/server.h --out out/server.feed.txt --server "${held[@]}"
           if [ "$FIRST_PUBLISH" != true ]; then
             kept=0
             node tool/ci/published-base.mjs preserve out/server.feed.txt --published published-base/version-map-server.v1.txt --report out/preserve.json || kept=$?
@@ -876,7 +879,9 @@ jobs:
           [ "$seq" -gt "$last_seq" ] || { echo "::error::the chain's seq $seq no longer rises above the published server seq $last_seq (another publish landed since); nothing was signed, the chain has to run again"; exit 2; }
           echo "CHAIN_SEQ=$seq" >> "$GITHUB_ENV"
           # The file to sign must be the one the map job staged: cut again from its header, byte for byte.
-          node tool/ci/version-map.mjs export-feed chain/server.h --out feed.again.txt --server
+          held=(--held tool/ci/held-keys.txt)
+          if [ "$FIRST_PUBLISH" != true ]; then held+=(--published live/version-map-server.v1.txt); fi
+          node tool/ci/version-map.mjs export-feed chain/server.h --out feed.again.txt --server "${held[@]}"
           cmp -s chain/server.feed.txt feed.again.txt || { echo "::error::the server file the map job staged differs from the export of its header; nothing was signed"; exit 2; }
           # The published server file, read again now, must still be held line for line.
           if [ "$FIRST_PUBLISH" != true ]; then

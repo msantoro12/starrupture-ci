@@ -14,3 +14,7 @@ ACrAPHelper::SnapState
 FCrHelperSnapState::SnappedActors
 FActorInstanceHandle::ManagerInterface
 UCrBuildingComponent::HelperLocation
+FCrHelperSnapState
+AActor::bAlwaysRelevant
+APlayerController::PlayerState
+UObject::ClassPrivate

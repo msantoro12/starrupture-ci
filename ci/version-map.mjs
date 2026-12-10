@@ -26,7 +26,8 @@
 //   node ci/version-map.mjs remove-key <header> --key <key>
 //   node ci/version-map.mjs prune <header> --keep <CL>[,<CL>...]
 //   node ci/version-map.mjs check <header> [--keys <keys.txt>]...
-//   node ci/version-map.mjs export-feed <header> --out <file> [--server]   (--server: the dedicated server's header)
+//   node ci/version-map.mjs export-feed <header> --out <file> [--server] [--held <list> [--published <signed feed>]]
+//        (--server: the dedicated server's header)
 //   node ci/version-map.mjs import-published <header> --published <signed feed> [--retired <file>] [--changed <file>]
 //   node ci/version-map.mjs check-preserve <feed> --published <signed feed> [--retired <file>] [--changed <file>]
 //   node ci/version-map.mjs restore-published <header> --published <signed feed> --cl <CL> [--retired <file>]
@@ -49,6 +50,8 @@
 // applies the coverage rule over the union of the key lists given.
 // export-feed writes the loader map as the feed: tab-separated, LF, unsigned. A server header (flavour
 // server, see "Dedicated server" in ci/VERSION-MAP.md) is exported the same way, with --server.
+// --held <list> (ci/held-keys.txt) keeps the listed keys out of the file: for a listed key it writes only
+// the rows --published already has, as published (none without --published). The header is not changed.
 // import-published makes the published feed part of the header: it adds every build line and row the
 // signed feed has and the header lacks, so the next export carries them. The feed is read only after
 // its signature verifies (--allow-test-key accepts the TEST key, for test runs). A row both hold with
@@ -582,6 +585,34 @@ export function prune(map, keep) {
 
 const FEED_COLUMNS = { build: 5, function: 12, absent: 8, field: 7 };
 
+// ---- Held keys -----------------------------------------------------------------
+//
+// ci/held-keys.txt: keys measured but not yet proven in a game test. One per line, '#' comments and
+// blank lines skipped; "<key>" holds it in both files, "<key> client" or "<key> server" in one.
+export function parseHeld(text, where = 'held keys') {
+  const held = { client: new Set(), server: new Set() };
+  text.replace(/\r\n/g, '\n').split('\n').forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) return;
+    const m = /^(.+?)(?:\s+(client|server))?$/.exec(line);
+    need(isText(m[1]), `${where}:${i + 1}: expected "<key>", "<key> client" or "<key> server"`);
+    for (const file of m[2] ? [m[2]] : ['client', 'server']) held[file].add(m[1]);
+  });
+  return held;
+}
+
+// map (not changed) without the new rows of the held keys: a held row the published feed has stays, as
+// published, and any other is left out. So holding never adds, changes or removes a published row.
+export function withoutHeld(map, keys, published = null) {
+  const fnId = (r) => `${r.key}\n${r.fp}\n${r.cl}`;
+  const fieldId = (r) => `${r.key}\n${r.cl}`;
+  const only = (rows, was, id) => {
+    const have = new Map(was.map((r) => [id(r), r]));
+    return rows.flatMap((r) => (!keys.has(r.key) ? [r] : have.has(id(r)) ? [have.get(id(r))] : []));
+  };
+  return { ...map, functions: only(map.functions, published?.functions ?? [], fnId), fields: only(map.fields, published?.fields ?? [], fieldId) };
+}
+
 // A row as one string: equal rows have equal strings, whatever order their fields are in.
 const canon = (row) => JSON.stringify(Object.keys(row).sort().map((k) => [k, row[k]]));
 
@@ -1103,14 +1134,34 @@ export function main(argv) {
     process.stdout.write(`${file}: ${map.builds.length} builds, ${map.functions.length} function rows, ${map.fields.length} field rows; ${opt.keys ? `${problems.length} coverage problems` : 'format only'}\n`);
     return problems.length ? EXIT_VIOLATION : EXIT_OK;
   } else if (cmd === 'export-feed') {
-    only(opt, ['out', 'server'], cmd);
+    only(opt, ['out', 'server', 'held', 'published', 'allow-test-key'], cmd);
+    need(opt.published === undefined || typeof opt.held === 'string', '--published needs --held');
     need(typeof opt.out === 'string', '--out is required');
     const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
     need(!same(resolve(opt.out), resolve(file)), '--out must not be the header');
     const map = load();
     // The flag names what the file is for, so a server header never goes out as the client's file or the other way round.
     need((map.flavour === 'server') === (opt.server === true), map.flavour === 'server' ? `${file} is a server header: give --server` : `--server needs a server header; ${file} is a ${map.flavour} map`);
-    const text = exportFeed(map);
+    let out = map;
+    if (opt.held !== undefined) {
+      need(typeof opt.held === 'string', '--held takes a file');
+      const server = opt.server === true;
+      const keys = parseHeld(readFile(opt.held, 'the held keys').toString('utf8'), opt.held)[server ? 'server' : 'client'];
+      let published = null;
+      if (opt.published !== undefined) {
+        try {
+          published = readPublished(readFile(opt.published, 'the published feed'), { allowTestKey: opt['allow-test-key'] === true, where: opt.published, server });
+        } catch (e) {
+          if (!(e instanceof SignatureRefused)) throw e;
+          process.stderr.write(`version-map: refused: ${e.message}\n`);
+          return EXIT_BAD_SIGNATURE;
+        }
+      }
+      out = withoutHeld(map, keys, published);
+      const left = map.functions.length + map.fields.length - out.functions.length - out.fields.length;
+      process.stderr.write(`version-map: ${left} rows of held keys are not written\n`);
+    }
+    const text = exportFeed(out);
     writeFileSync(opt.out, text);
     process.stderr.write(`version-map: ${opt.out}: feed format ${FEED_FORMAT}, ${text.split('\n').length - 1} lines, ${Buffer.byteLength(text)} bytes\n`);
   } else if (['import-published', 'check-preserve', 'restore-published', 'carry-keys'].includes(cmd)) {

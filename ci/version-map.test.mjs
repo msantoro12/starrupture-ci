@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FEED_MAX_BYTES, MapError, SignatureRefused, addAbsent, addAbsentField, addBuild, addField, addFunction, carriedFieldKeys, buildIdOf, checkMap, clOfBuild, emit, emptyMap, exportFeed, feedDelta, holdsCl, importPublished, parse,
-  parseFeed, parseKeys, parseRowList, preserveCheck, prune, readPublished, removeKey, replaceBuild, restorePublished, unionKeys,
+  parseFeed, parseHeld, parseKeys, parseRowList, preserveCheck, prune, readPublished, removeKey, replaceBuild, restorePublished, unionKeys, withoutHeld,
 } from './version-map.mjs';
 import { signFeed } from './vmap-sign.mjs';
 
@@ -1305,4 +1305,55 @@ test('a server feed does not merge into a client header, nor a client feed into 
     assert.match(r.err, /not a server exe; this header is a server map/);
     assert.equal(readFileSync(s.path('server.h'), 'utf8'), fixture('server.h'));
   } finally { s.done(); }
+});
+
+// ---- Held keys
+
+test('parseHeld: a bare key holds both files, a suffix holds one; comments and blanks are skipped', () => {
+  const h = parseHeld('# c\r\n\r\nA::b\r\nTClassMap<E>::Map client\r\nC::d server\r\n');
+  assert.deepEqual([...h.client], ['A::b', 'TClassMap<E>::Map']);
+  assert.deepEqual([...h.server], ['A::b', 'C::d']);
+});
+
+test('withoutHeld: a held key gets no new row, and its published rows stay as published', () => {
+  const p = published().map;
+  const next = parseFeed(exportFeed(p));
+  next.builds.push({ cl: 130002, stamp: 0x66666666, size: 0x06000000, source: 'steam_build 130002' });
+  next.fields.push({ key: 'ATest::Native', cl: 130002, offset: 0x58, size: 4, mask: 0, member: null });
+  next.fields.find((r) => r.key === 'ATest::Native' && r.cl === 130001).offset = 0x60;
+  next.functions.push(rowOf('UCrPublished::OnlyThere', 130002));
+  next.functions = next.functions.filter((r) => !(r.key === 'UCrPublished::NoAddress'));
+  next.functions.push(rowOf('UCrPublished::NoAddress', 130001));
+  const keys = new Set(['ATest::Native', 'UCrPublished::OnlyThere', 'UCrPublished::NoAddress']);
+  const out = withoutHeld(next, keys, p);
+  assert.deepEqual(feedLines(out), feedLines({ ...p, builds: next.builds }));
+  assert.equal(preserveCheck(parseFeed(exportFeed(out)), p).violations.length, 0);
+  // Nothing published: every row of a held key is left out; other keys are untouched.
+  const none = withoutHeld(next, keys);
+  assert.ok(!none.fields.some((r) => r.key === 'ATest::Native') && !none.functions.some((r) => keys.has(r.key)));
+  assert.equal(none.functions.length + none.fields.length, next.functions.filter((r) => !keys.has(r.key)).length + next.fields.filter((r) => !keys.has(r.key)).length);
+});
+
+test('export-feed --held: holds client or server keys by the file; refuses an unverified published file', () => {
+  const header = parse(fixture('loader.h'));
+  const key = header.fields[0].key;
+  const s = scratch({ 'h.h': fixture('loader.h'), 'client.txt': `${key} client\n`, 'server.txt': `${key} server\n`, 'k1.txt': k1Fixture(), 'bad.txt': 'format\t1\n' });
+  try {
+    const rows = (list, ...more) => {
+      const r = run('export-feed', s.path('h.h'), '--out', s.path('feed.txt'), '--held', s.path(list), ...more);
+      assert.equal(r.code, 0, r.err);
+      return readFileSync(s.path('feed.txt'), 'utf8').split('\n').filter((l) => l.startsWith(`field\t${key}\t`)).length;
+    };
+    assert.equal(rows('client.txt'), 0);
+    assert.ok(rows('server.txt') > 0);
+    assert.equal(run('export-feed', s.path('h.h'), '--out', s.path('feed.txt'), '--held', s.path('client.txt'), '--published', s.path('bad.txt')).code, 4);
+    assert.equal(run('export-feed', s.path('h.h'), '--out', s.path('feed.txt'), '--published', s.path('k1.txt')).code, 2);
+  } finally { s.done(); }
+});
+
+test('the committed held list reads, and holds the server-published class map key for the client only', () => {
+  const h = parseHeld(readFileSync(join(here, 'held-keys.txt'), 'utf8'));
+  assert.ok(h.client.has('TClassMap<EClassRepNodeMapping>::Map') && !h.server.has('TClassMap<EClassRepNodeMapping>::Map'));
+  assert.ok(h.client.has('FCrHelperSnapState') && h.server.has('FCrHelperSnapState'));
+  for (const key of ['AActor::bAlwaysRelevant', 'APlayerController::PlayerState', 'UObject::ClassPrivate']) assert.ok(!h.client.has(key) && !h.server.has(key), key);
 });
