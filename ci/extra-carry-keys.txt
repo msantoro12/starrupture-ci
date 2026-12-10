@@ -12,3 +12,5 @@ FActorInstanceHandle::InstanceIndex
 UCrMassBuildingSpawnerSubsystem::LastSpawnFrame
 ACrAPHelper::SnapState
 FCrHelperSnapState::SnappedActors
+FActorInstanceHandle::ManagerInterface
+UCrBuildingComponent::HelperLocation
