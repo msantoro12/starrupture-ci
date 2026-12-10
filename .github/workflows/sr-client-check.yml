@@ -335,6 +335,7 @@ permissions: {}
 concurrency:
   group: ${{ inputs.first_publish == true && 'sr-first-publish' || format('sr-run-{0}-{1}-{2}', github.run_id, github.run_attempt, inputs.branch) }}
   cancel-in-progress: false
+  queue: max
 
 env:
   APP_ID: '1631270'
@@ -2690,6 +2691,7 @@ jobs:
     concurrency:
       group: ${{ inputs.test_autopilot == true && 'vmap-layouts-rehearsal' || 'vmap-layouts' }}
       cancel-in-progress: false
+      queue: max
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -3635,6 +3637,7 @@ jobs:
     concurrency:
       group: vmap-publish
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     env:

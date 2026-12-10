@@ -45,27 +45,24 @@ const NO_TIMEOUT_CALLERS = {
 //   queueMax     whether every use sets `queue: max`
 //   cancelInProgress  whether any use sets `cancel-in-progress` other than false (a cancel would drop a running publish)
 //   publishes    whether a job of the group publishes, signs, stores or pushes (by job name)
-//   noQueueWhy   for a publishing group without queue max: why that is accepted today
+//   noQueueWhy   for a publishing group without queue max: why that is accepted (no row needs one today)
 const GROUPS = {
   "${{ inputs.first_publish == true && 'sr-first-publish' || format('sr-run-{0}-{1}-{2}', github.run_id, github.run_attempt, inputs.branch) }}": {
-    files: ['sr-client-check.yml'], queueMax: false, cancelInProgress: false, publishes: true,
-    noQueueWhy: 'a name unique to the run, except the first publish; the publish job itself also waits in vmap-publish, so the group never queues two publishes against each other',
+    files: ['sr-client-check.yml'], queueMax: true, cancelInProgress: false, publishes: true,
   },
   'sr-client-rig': {
     files: ['sr-client-check.yml', 'sr-client-rig.yml', 'sr-data-extract.yml', 'sr-layout-scan.yml', 'sr-private-check.yml', 'sr-symbol-lookup.yml'],
     queueMax: true, cancelInProgress: false, publishes: false,
   },
   "${{ inputs.test_autopilot == true && 'vmap-layouts-rehearsal' || 'vmap-layouts' }}": {
-    files: ['sr-client-check.yml'], queueMax: false, cancelInProgress: false, publishes: true,
-    noQueueWhy: 'KNOWN GAP: a replaced pending layout-store run leaves that build unstored, and the next update holds until the build is checked again while Steam still serves it; the store job is short, so a second waiting store is rare today',
+    files: ['sr-client-check.yml'], queueMax: true, cancelInProgress: false, publishes: true,
   },
   "${{ inputs.test_autopilot == true && 'vmap-map-mode-rehearsal' || 'vmap-map-mode' }}": {
     files: ['sr-client-check.yml'], queueMax: false, cancelInProgress: false, publishes: false,
   },
   'vmap-publish': {
     files: ['sr-client-check.yml', 'sr-mod-index.yml', 'sr-plugin-catalog.yml', 'sr-server-check.yml'],
-    queueMax: false, cancelInProgress: false, publishes: true,
-    noQueueWhy: 'KNOWN GAP: client, server, mod index and catalog publishes share it, and a third waiting publish replaces the older waiting one; accepted until stage 0 adds queue: max to every publish job (a workflow change, not part of this lint)',
+    queueMax: true, cancelInProgress: false, publishes: true,
   },
   'sr-layout-refresh': { files: ['sr-layout-refresh.yml'], queueMax: true, cancelInProgress: false, publishes: false },
   'sr-mod-index-auto': { files: ['sr-mod-index-auto.yml'], queueMax: false, cancelInProgress: false, publishes: false },
@@ -209,15 +206,46 @@ test('every concurrency group is a row of the table, with the files that use it'
   assert.deepEqual(shape(actual), pinned, 'a concurrency group changed: update GROUPS (and say why in the PR)');
 });
 
-test('a group with a publishing job pairs with queue: max or says why not', () => {
-  const actual = actualGroups();
+// The problems with a GROUPS-shaped table checked against what the workflows say.
+export function publishingProblems(groups, actual) {
   const bad = [];
-  for (const [name, row] of Object.entries(GROUPS)) {
+  for (const [name, row] of Object.entries(groups)) {
     const a = actual[name];
     if (!a) { bad.push(`${name}: in GROUPS but no workflow uses it`); continue; }
-    if (a.publishes !== row.publishes) bad.push(`${name}: publishes is ${a?.publishes} in the workflows, ${row.publishes} in GROUPS`);
+    if (a.publishes !== row.publishes) bad.push(`${name}: publishes is ${a.publishes} in the workflows, ${row.publishes} in GROUPS`);
     if (row.publishes && !row.queueMax && !(row.noQueueWhy && row.noQueueWhy.length > 20)) bad.push(`${name}: publishes without queue: max and no noQueueWhy`);
     if (row.noQueueWhy && !(row.publishes && !row.queueMax)) bad.push(`${name}: has noQueueWhy but is not a publishing group without queue: max`);
+    if (row.queueMax && !a.queueMax) bad.push(`${name}: GROUPS says queue: max but a workflow use lacks it`);
   }
-  assert.deepEqual(bad, []);
+  return bad;
+}
+
+test('a group with a publishing job pairs with queue: max or says why not', () => {
+  assert.deepEqual(publishingProblems(GROUPS, actualGroups()), []);
+});
+
+test('every group a publish job uses has queue: max in every use, with no exception left', () => {
+  const noisy = Object.entries(GROUPS).filter(([, r]) => r.publishes && (!r.queueMax || r.noQueueWhy)).map(([k]) => k);
+  assert.deepEqual(noisy, [], 'a publishing group has queue: max everywhere; the pending publish must not be replaced');
+  for (const g of ['vmap-publish', 'sr-first-publish']) {
+    const name = Object.keys(GROUPS).find((k) => k === g || k.includes(`'${g}'`));
+    assert.ok(name && GROUPS[name].queueMax, `${g} is a pinned row with queue: max`);
+  }
+  assert.ok(GROUPS["${{ inputs.test_autopilot == true && 'vmap-layouts-rehearsal' || 'vmap-layouts' }}"].queueMax);
+});
+
+test('lint fixtures: a publishing group without queue: max fails, with queue: max passes', () => {
+  const act = (queueMax) => ({ g: { files: new Set(['a.yml']), queueMax, cancelInProgress: false, publishes: true } });
+  assert.deepEqual(publishingProblems({ g: { files: ['a.yml'], queueMax: true, publishes: true } }, act(true)), []);
+  assert.match(publishingProblems({ g: { files: ['a.yml'], queueMax: true, publishes: true } }, act(false)).join(), /lacks it/);
+  assert.match(publishingProblems({ g: { files: ['a.yml'], queueMax: false, publishes: true } }, act(false)).join(), /no noQueueWhy/);
+  // A stale exception (the row says why not, but the group now has queue: max everywhere) fails.
+  assert.match(publishingProblems({ g: { files: ['a.yml'], queueMax: true, publishes: true, noQueueWhy: 'was a known gap before' } }, act(true)).join(), /has noQueueWhy but is not/);
+  // A written-out exception for a publishing group without queue: max is still accepted.
+  assert.deepEqual(publishingProblems({ g: { files: ['a.yml'], queueMax: false, publishes: true, noQueueWhy: 'a group unique to each run' } }, act(false)), []);
+});
+
+test('the parser reads queue: max from a publish job block and a missing one', () => {
+  const w = parseWorkflow('jobs:\n  publish:\n    timeout-minutes: 5\n    concurrency:\n      group: p\n      cancel-in-progress: false\n      queue: max\n  sign:\n    timeout-minutes: 5\n    concurrency:\n      group: p\n      cancel-in-progress: false\n');
+  assert.deepEqual(w.concurrency.map((c) => [c.job, c.queueMax]), [['publish', true], ['sign', false]]);
 });
