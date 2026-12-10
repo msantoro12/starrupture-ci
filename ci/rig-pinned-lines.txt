@@ -1,0 +1,94 @@
+# The log lines the client rig and its verdict read. Tied to the scripts by ci/rig-pinned-lines.test.mjs.
+# Columns, tab separated: reader (script under ci/), pattern (the regex exactly as the script writes it
+# between its quotes), emitter (loader = ModLoader.log or the loader's proxy log, game = the game's log,
+# steam = Steam's own output). Where in the loader a line is written is not tracked here: find the text
+# in the loader source when a pattern stops matching.
+# If you reword a loader log line, change the pattern here and in the script together; the test fails
+# until the two agree. A pattern with a $name is filled in by the script (a plugin name or a key id).
+verdict.ps1	LogLoad: Took [\d.]+ seconds to LoadMap\(/Game/Chimera/Maps/ChimeraMain/ChimeraMain\)	game
+verdict.ps1	Compatibility report written	loader
+verdict.ps1	switched off|Plugin loading is off	loader
+verdict.ps1	Layout changed on this build \(.*\): no loader feature reads them	loader
+verdict.ps1	\[Map\] (\S+): feature "(.+?)" is off	loader
+verdict.ps1	Plugin '([^']+)' CRASHED 	loader
+verdict.ps1	Plugin '([^']+)' crashed during PluginInit	loader
+verdict.ps1	\[PluginGuard\] Fault .*? under plugin '([^']+)'	loader
+verdict.ps1	Plugin '([^']+)'[^\r\n]*switched off	loader
+verdict.ps1	Plugin '([^']+)' is not loaded: 	loader
+verdict.ps1	Plugin '([^']+)' was NOT loaded: 	loader
+verdict.ps1	Plugin '([^']+)' was built for a .+ build but this is a .+ build -- refusing to load	loader
+verdict.ps1	\[HookScan\] '([^']+)' will NOT be loaded	loader
+verdict.ps1	Plugin initialization failed: (\S+)	loader
+verdict.ps1	Plugin DLL '(.+?)' CRASHED during	loader
+verdict.ps1	Plugin DLL crashed while loading -- skipping: (.+)$	loader
+verdict.ps1	Plugin interface version \d+ is newer than this loader supports \(up to \d+\): (.+)$	loader
+verdict.ps1	Plugin loading is off \(.*\) -- skipping: (.+)$	loader
+verdict.ps1	Plugin missing required exports: (.+)$	loader
+verdict.ps1	Failed to load plugin DLL: (.+?) \(error: \d+\)	loader
+verdict.ps1	\[ModLoader\] VERSION MISMATCH: expected 	loader
+verdict.ps1	\[ModLoader\] Hook installation aborted	loader
+verdict.ps1	Game version OK:	loader
+verdict.ps1	\[init\] Engine hooks installed in|\[init\] Boot sequence finished in|\[init\] Pattern preflight passed in	loader
+verdict.ps1	Loading plugin:|Plugin info - Name:|Successfully loaded plugin DLL:|Plugin initialized:|InitAllLoadedPlugins: [1-9]\d* initialized	loader
+verdict.ps1	CRASHED|FATAL ENGINE CRASH|\[PluginGuard\]	loader
+verdict.ps1	^\[[\d:.]+\]\s+\[ERROR\s*\]	loader
+verdict.ps1	\[ModLoader\] (VERSION MISMATCH: expected |Hook installation aborted)	loader
+verdict.ps1	\[init\] Stage 1 gate returned \d+ after \d+ ms -- releasing the main thread anyway$	loader
+verdict.ps1	Manifest URL	loader
+verdict.ps1	(?i)disabled via modloader\.ini	loader
+verdict.ps1	\[ModLoader\] Trying the newest known build's values \(CL-(\d+)\)	loader
+verdict.ps1	\[ModLoader\] Unknown game build: '.*' \(CL-(\d+)\) is not in the version object map \(it has (.+)\)\s*$	loader
+verdict.ps1	\[ModLoader\] Unknown-build session marked \(\[UnknownBuild\] Session=\S+ in modloader\.ini\)	loader
+verdict.ps1	\[ModLoader\] VERSION MISMATCH|Hook installation aborted|mods stay off this time|Could not write the unknown-build session marker|Game version OK:	loader
+verdict.ps1	\(CL-(\d+)\) is not in the version object map \(it has (.+)\)\s*$	loader
+verdict.ps1	CL-$newest(\D|$)	loader
+verdict.ps1	CL-$cl(\D|$)	loader
+verdict.ps1	\[Preload\] Phase skipped:	loader
+verdict.ps1	\[Preload\] (Loading |\S+ is running|---- Preload phase: )	loader
+verdict.ps1	Game version OK: .*-CL-(\d+)\s*$	loader
+verdict.ps1	-CL-(\d+)\s*$	loader
+verdict.ps1	FATAL|bootstrap failed	loader
+verdict.ps1	Core_Attach\(\) succeeded	loader
+verdict.ps1	\[init\] Build: (.+?) \(client\), PID	loader
+verdict.ps1	Running client build of modloader	loader
+verdict.ps1	key k2\)	loader
+verdict.ps1	key [^,)]+, TEST KEY\)	loader
+verdict.ps1	\[VersionFeed\] Feed seq $fSeq \($fKeyRe`: (\d+) rows from the feed	loader
+verdict.ps1	\[ModLoader\] Game version OK:	loader
+verdict.ps1	Game version OK: .*-CL-(\d+)	loader
+verdict.ps1	\[VersionFeed\].*(feed cache is not usable|feed cache .* could not be read|from the feed is refused|fetched feed is refused|feed could not be fetched)	loader
+verdict.ps1	\[VersionFeed\] (Fetching the feed|Feed seq \d+ stored for the next launch|The fetched feed is not stored)	loader
+verdict.ps1	\[Preflight\] Pattern verification complete: (\d+)/(\d+) usable \((\d+) fatal, (\d+) non-fatal\)	loader
+verdict.ps1	complete: (\d+)/(\d+) usable \((\d+) fatal, (\d+) non-fatal\)	loader
+verdict.ps1	\[init\] Pattern preflight passed in	loader
+verdict.ps1	\[init\] Engine hooks installed in	loader
+verdict.ps1	(?i)Starting the game unmodified|mod loader disabled|Pattern preflight failed|REQUIRED pattern FAILED|VERSION MISMATCH|Hook installation aborted|chose to start the game without	loader
+verdict.ps1	\[LayoutCheck\] (?:SDK|table) CL \d+ against the game: (\d+) classes, (\d+) checked, (\d+) mismatched, (\d+) missing	loader
+verdict.ps1	against the game: (\d+) classes, (\d+) checked, (\d+) mismatched, (\d+) missing	loader
+verdict.ps1	Layout mismatch	loader
+verdict.ps1	did not finish starting within \d+ seconds.*plugins are switched off for this session	loader
+verdict.ps1	Layout changed on this build	loader
+verdict.ps1	Starting auto-update check	loader
+verdict.ps1	\[AutoUpdate\].*Disabled via modloader\.ini	loader
+verdict.ps1	Plugin info - Name: $esc,	loader
+verdict.ps1	Plugin info - Name: $esc, Version: (.+?), Author	loader
+verdict.ps1	Successfully loaded plugin DLL: $esc 	loader
+verdict.ps1	Plugin info - Name: ([^,]+),	loader
+verdict.ps1	Successfully loaded plugin DLL: (\S+) 	loader
+verdict.ps1	InitAllLoadedPlugins: (\d+) initialized, (\d+) failed	loader
+verdict.ps1	Plugin startup phase complete	loader
+verdict.ps1	\[init\] Boot sequence finished in	loader
+verdict.ps1	\[HookScan\].*: \d+ resolved, [1-9]\d* failed|\[HookScan\] .*will NOT be loaded|one or more of its hooks could not be resolved	loader
+verdict.ps1	\[HookScan\] .*pattern\(s\) resolved, no failures	loader
+verdict.ps1	Starting auto-update check \(current version: (.+?)\)	loader
+verdict.ps1	current version: (.+?)\)	loader
+verdict.ps1	Running server build of modloader	loader
+verdict.ps1	Starting the game unmodified|mod loader disabled|Pattern preflight FAILED	loader
+verdict.ps1	CRASHED	loader
+verdict.ps1	Fatal error|Unhandled Exception|Assertion failed|Critical error|EXCEPTION_ACCESS_VIOLATION|appError	game
+client-rig-launch.ps1	to Steam Public\.\.\.OK|Waiting for user info\.\.\.OK	steam
+client-rig-launch.ps1	Rate Limit	steam
+client-rig-launch.ps1	No subscription|missing license|No license	steam
+client-rig-launch.ps1	(?i)AccessDenied|InvalidPassword|Expired|Revoked|RateLimit|AccountLoginDenied	steam
+client-rig-launch.ps1	FATAL ENGINE CRASH	loader
+client-rig-launch.ps1	Boot sequence finished	loader

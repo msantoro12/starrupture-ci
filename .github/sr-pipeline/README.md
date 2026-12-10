@@ -434,6 +434,14 @@ When our own release was bad, the owner can release the same CL a second time wi
 
 The release history (`vmap-history.json`) is keyed by version identity, so a CL released twice has one entry, with the newest seq. Only attempts the chain itself rejected count toward the attempts limit; a run that died before a decision (cancelled, a lost runner, a failed download) does not. To start one CL's count again, the owner dispatches `sr-watch.yml` with `retry_cl` set to that CL number. Only a hand dispatch sets it (the schedule never does), it needs admin or write permission like a supersede, it resets that one CL and lifts no other check, and the alert issue records it. The reset applies to that run's decision and is written to the live history only if that run publishes. Agents never dispatch `retry_cl` except on the owner's OK. Details: `ci/MAP-MODE.md`, "Retry: start one CL's attempts again".
 
+## Workflow lint tests
+
+Three tests keep the workflows and the rig honest. Each names the file and line it fails on, and each keeps its exceptions in a commented list in the test.
+
+- `ci/lint-release-target.test.mjs`: no `gh release create` in a workflow or publish script without `--target` (the tag would be cut at the default branch head, not at the built commit). The data-only feed and layout releases are listed as exceptions. The check is also a command, `node ci/lint-release-target.mjs <folder> [--ext .yml,.sh]`, which prints `file:line` for every offender and works on any folder of workflow files.
+- `ci/workflow-limits.test.mjs`: every job has `timeout-minutes` (callers of reusable workflows are listed), every `concurrency` group is a row of a table in the test with the workflow files that use it, and a group whose jobs publish has `queue: max` or a written reason. A new or renamed group fails until the table is updated.
+- `ci/rig-pinned-lines.test.mjs`: the log wording `ci/verdict.ps1` and `ci/client-rig-launch.ps1` match is listed in `ci/rig-pinned-lines.txt` (script, regex, who writes the line). A read that is not listed, or a listed pattern no script reads, fails. When the loader rewords a line, change the list and the script together.
+
 ## Limits
 
 - `GITHUB_TOKEN` cannot act on other repositories, so nothing here dispatches or edits a mod repo.
