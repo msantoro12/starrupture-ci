@@ -4685,8 +4685,9 @@ test('supersede (wiring): no watch code path sets it; only the dispatch input re
   for (const f of readdirSync(PIPELINE).filter((n) => n.endsWith('.mjs'))) {
     assert.ok(!/supersede/i.test(readFileSync(join(PIPELINE, f), 'utf8')), `${f} does not touch it`);
   }
-  // No other workflow names it: only sr-watch (the input and the call) and the check that takes it.
-  for (const f of readdirSync(WORKFLOWS).filter((n) => /\.ya?ml$/.test(n) && n !== 'sr-watch.yml' && n !== 'sr-client-check.yml' && n !== 'sr-node-tests.yml')) {
+  // No other workflow names it: only sr-watch (the input and the call) and the check that takes it, and the server check's own
+  // dispatch-only input (pinned in server-check-workflow.test.mjs; sr-watch passes it nothing).
+  for (const f of readdirSync(WORKFLOWS).filter((n) => /\.ya?ml$/.test(n) && n !== 'sr-watch.yml' && n !== 'sr-client-check.yml' && n !== 'sr-server-check.yml' && n !== 'sr-node-tests.yml')) {
     assert.ok(!/supersede/i.test(readFileSync(join(WORKFLOWS, f), 'utf8')), `${f} does not pass or read it`);
   }
   // A supersede is not a force: force stays the routine retry and carries no supersede.

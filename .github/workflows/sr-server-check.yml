@@ -100,6 +100,10 @@ on:
         description: 'Publish to the LIVE vmap-feed release (the owner sets it; main only). Off: the signed file and history go to the vmap-feed-rehearsal prerelease and the live release is checked unchanged'
         type: boolean
         default: false
+      supersede:
+        description: 'Supersede (the owner sets it; empty for every ordinary run): the seq of the server file that is live now, for a second release of the same CL that ADDS rows. It lifts the already-released checks only: the preserve check and the publish gate stand as they are (a published line may go or change only as ci/retired-rows.txt and ci/changed-rows.txt already allow), and the new file must change what is served. Not with rehearsal'
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -115,6 +119,21 @@ jobs:
       scanner_sha256: ${{ steps.hash.outputs.sha256 }}
       server_scanner_sha256: ${{ steps.hash.outputs.server_sha256 }}
     steps:
+      # A supersede that is not one stops here, before the scanner is built: the value read by the later jobs is empty for a call
+      # from sr-watch (the input is not a workflow_call input), so a value that differs from the raw input is refused too.
+      - name: Refuse a supersede that is not one
+        if: ${{ inputs.supersede != '' }}
+        shell: pwsh
+        env:
+          SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.supersede || '' }}
+          INPUT_SUPERSEDE: ${{ inputs.supersede }}
+          REHEARSAL: ${{ inputs.rehearsal == true }}
+        run: |
+          if ($env:SUPERSEDE -ne $env:INPUT_SUPERSEDE -or $env:REHEARSAL -eq 'true' -or $env:SUPERSEDE -cnotmatch '^[1-9][0-9]{0,15}\z') {
+            Write-Output '::error::a supersede needs a hand dispatch of this workflow, no rehearsal, and the seq of the server file that is live now (digits)'
+            exit 2
+          }
+
       - name: Check out the scan gate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -484,6 +503,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       REHEARSAL: ${{ inputs.rehearsal == true }}
+      # The seq of the server file being replaced (a hand dispatch of this workflow only; empty from sr-watch and for every ordinary run).
+      SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.supersede || '' }}
     steps:
       - name: Check out the scripts and the key lists
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -647,7 +668,8 @@ jobs:
           { echo "### Server version object map"; echo; echo "- CL-$CL: $(grep -c '^field' out/server.feed.txt || true) field and size rows, $(grep -c '^build' out/server.feed.txt || true) build lines in the file"; } >> "$GITHUB_STEP_SUMMARY"
 
       # A published CL is not released again, and the file has to change what is served for its CL (ci/decide.mjs
-      # identity). A rehearsal re-runs a CL on purpose and is not judged here.
+      # identity). A rehearsal re-runs a CL on purpose and is not judged here. A supersede names the server file that is live
+      # now and lifts only the "already released" reason; the published lines were held unchanged just above and stay so.
       - name: Check the version identity of the new server file
         if: ${{ env.REHEARSAL != 'true' }}
         env:
@@ -658,8 +680,10 @@ jobs:
           set -euo pipefail
           published=()
           if [ "$FIRST_PUBLISH" != true ]; then published=(--published published-base/version-map-server.v1.txt); fi
+          sup_flag=()
+          if [ -n "$SUPERSEDE" ]; then sup_flag=(--supersede "$SUPERSEDE"); fi
           ident=0
-          node tool/ci/decide.mjs identity --repo ModLoaderServer --cl "$CL" --buildid "$BUILD_ID" "${published[@]}" --feed out/server.feed.txt --history live/vmap-history.json --report out/identity.json || ident=$?
+          node tool/ci/decide.mjs identity --repo ModLoaderServer --cl "$CL" --buildid "$BUILD_ID" "${published[@]}" "${sup_flag[@]}" --feed out/server.feed.txt --history live/vmap-history.json --report out/identity.json || ident=$?
           if [ "$ident" -ne 0 ]; then
             node -e 'let r = {}; try { r = JSON.parse(require("fs").readFileSync("out/identity.json", "utf8")); } catch {} for (const x of r.reasons ?? []) console.log("::error::" + x);'
             echo "::error::the version identity check did not pass for the server file (identity exit $ident); nothing was signed or staged"; exit 2
@@ -773,6 +797,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       LIVE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.live == true }}
       REHEARSAL: ${{ inputs.rehearsal == true }}
+      SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.supersede || '' }}
       SCANNER_DEFAULTS: ${{ inputs.loader_repo == 'StarRupture-ModLoader/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
       VMAP_ASSET: version-map-server.v1.txt
       VMAP_HISTORY_REPO: ModLoaderServer
@@ -842,7 +867,6 @@ jobs:
           cl="$(node -p "JSON.parse(require('fs').readFileSync('chain/server-chain.json','utf8')).cl")"
           buildid="$(node -p "JSON.parse(require('fs').readFileSync('chain/server-chain.json','utf8')).buildId")"
           seq="$(node -p "JSON.parse(require('fs').readFileSync('chain/server-chain.json','utf8')).seq")"
-          echo "{\"cl\": $cl}" > chain/decision.json
           # The chain's one seq (made by server-map above the server file's own last seq, not the client's), read again
           # against the live server file now: another publish may have landed since.
           case "$seq" in ''|0*|*[!0-9]*) echo "::error::the chain carries no usable seq ('$seq')"; exit 2 ;; esac
@@ -865,12 +889,24 @@ jobs:
           if [ "$REHEARSAL" != true ]; then
             published=()
             if [ "$FIRST_PUBLISH" != true ]; then published=(--published live/version-map-server.v1.txt); fi
+            sup_flag=()
+            if [ -n "$SUPERSEDE" ]; then sup_flag=(--supersede "$SUPERSEDE"); fi
             ident=0
-            node tool/ci/decide.mjs identity --repo ModLoaderServer --cl "$cl" --buildid "$buildid" "${published[@]}" --feed chain/server.feed.txt --history live/vmap-history.json --report identity.json || ident=$?
+            node tool/ci/decide.mjs identity --repo ModLoaderServer --cl "$cl" --buildid "$buildid" "${published[@]}" "${sup_flag[@]}" --feed chain/server.feed.txt --history live/vmap-history.json --report identity.json || ident=$?
             if [ "$ident" -ne 0 ]; then
               node -e 'let r = {}; try { r = JSON.parse(require("fs").readFileSync("identity.json", "utf8")); } catch {} for (const x of r.reasons ?? []) console.log("::error::" + x);'
               echo "::error::the version identity check did not pass for the server file (identity exit $ident); nothing was signed or uploaded"; exit 2
             fi
+          fi
+          # The decision the history entry reads (ci/vmap-publish.sh entry): the CL, and the seq it replaces for a supersede, as the
+          # identity check just confirmed it (the live file's seq, a ModLoaderServer release of this CL in the history).
+          replaced=""
+          if [ -n "$SUPERSEDE" ]; then
+            replaced="$(node -p "JSON.parse(require('fs').readFileSync('identity.json','utf8')).supersedes ?? ''")"
+            [ "$replaced" = "$SUPERSEDE" ] || { echo "::error::the identity check did not confirm the supersede of seq $SUPERSEDE; nothing was signed or uploaded"; exit 2; }
+            echo "{\"cl\": $cl, \"supersedes\": $replaced}" > chain/decision.json
+          else
+            echo "{\"cl\": $cl}" > chain/decision.json
           fi
 
       # The same file the next step signs, judged again before the release key is read.
