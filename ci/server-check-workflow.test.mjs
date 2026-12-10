@@ -53,6 +53,43 @@ test('triggers: workflow_call and workflow_dispatch, each with buildid and rehea
   assert.match(dispatch, /\n {6}live:\n(?:.*\n)*?\s+type: boolean\n\s+default: false\n/, 'live: a boolean, off by default');
   assert.ok(!/\blive:/.test(call), 'a workflow_call caller cannot set live: it is not an input there');
   assert.ok(!/pull_request|schedule:|push:/.test(on), 'no trigger a stranger can pull');
+  assert.match(dispatch, /\n {6}supersede:\n(?:.*\n)*?\s+type: string\n\s+default: ''\n/, 'supersede: a string, empty by default');
+  assert.ok(!/\bsupersede:/.test(call), 'a workflow_call caller cannot set supersede: it is not an input there');
+});
+
+// The supersede input: a second release of a published server CL that adds rows. It lifts the identity check's
+// already-released hold and nothing else; the checks that keep every published line stay as they are.
+test('supersede: a dispatch-only input, refused when malformed or with a rehearsal, passed to both identity checks and into the decision', () => {
+  const flag = "SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.supersede || '' }}";
+  assert.equal((wf.match(/inputs\.supersede/g) ?? []).length, 5, 'the guarded value in three jobs, the raw input once, the step condition once');
+  for (const j of [map, publish]) assert.ok(j.includes(`      ${flag}\n`), 'read only from a dispatch of this workflow itself, empty from sr-watch');
+  assert.equal(wf.split(flag).length - 1, 3, 'the same guarded value in the scanner (refusal), map and publish jobs');
+  const caller = section(watch, '    uses: ./.github/workflows/sr-server-check.yml\n', '    secrets:');
+  assert.ok(caller.includes('buildid:') && !/supersede/.test(caller), 'sr-watch passes no supersede to the server check');
+  // Refused before anything is built.
+  const refuse = stepOf(job(wf, 'server-scanner'), 'Refuse a supersede that is not one');
+  assert.ok(refuse.includes("if: ${{ inputs.supersede != '' }}") && refuse.includes('shell: pwsh') && refuse.includes('exit 2'));
+  assert.ok(refuse.includes("$env:SUPERSEDE -ne $env:INPUT_SUPERSEDE") && refuse.includes("$env:REHEARSAL -eq 'true'") && refuse.includes("-cnotmatch '^[1-9][0-9]{0,15}\\z'"), 'a value that was dropped, a rehearsal or a non-seq');
+  assert.ok(job(wf, 'server-scanner').indexOf('Refuse a supersede') < job(wf, 'server-scanner').indexOf('Check out the scan gate'), 'before the scanner is built');
+  // Both identity calls take it; the identity check runs only outside a rehearsal, so a supersede never skips it.
+  for (const [text, name] of [[map, 'Check the version identity of the new server file'], [publish, 'Check the seq and the server file before signing']]) {
+    const s = stepOf(text, name);
+    assert.ok(s.includes('if [ -n "$SUPERSEDE" ]; then sup_flag=(--supersede "$SUPERSEDE"); fi'), `${name}: the flag is set from the guarded value`);
+    assert.equal(s.split('decide.mjs identity').length - 1, 1);
+    assert.ok(/decide\.mjs identity --repo ModLoaderServer [^\n]*"\$\{published\[@\]\}" "\$\{sup_flag\[@\]\}" --feed /.test(s), `${name}: --supersede reaches the identity call`);
+  }
+  // The decision the history entry reads carries what the identity check confirmed.
+  const seq = stepOf(publish, 'Check the seq and the server file before signing');
+  assert.ok(seq.includes("JSON.parse(require('fs').readFileSync('identity.json','utf8')).supersedes") && seq.includes('"supersedes\\": $replaced'), 'supersedes comes from the identity report');
+  assert.ok(seq.includes('[ "$replaced" = "$SUPERSEDE" ] ||') && seq.includes('exit 2'), 'an unconfirmed supersede stops before the key is read');
+  assert.ok(seq.indexOf('decide.mjs identity') < seq.indexOf('chain/decision.json'), 'decision.json is written after the identity check');
+  assert.equal((wf.match(/decision\.json/g) ?? []).length, 2, 'decision.json is written in two branches of one step');
+  // Nothing a supersede touches weakens the gates: they take no part of it, and run before the identity checks.
+  assert.ok(!/SUPERSEDE/.test(stepOf(map, 'Export the server file and check it keeps every published line')), 'the preserve check in server-map ignores it');
+  assert.ok(!/SUPERSEDE/.test(stepOf(map, 'Gate the server file for older loaders')) && !/SUPERSEDE/.test(stepOf(publish, 'Gate the server file for older loaders before signing')), 'the publish gate ignores it');
+  assert.equal((seq.match(/SUPERSEDE/g) ?? []).length, 5, 'in the publish check the supersede is read only for the flag and the decision');
+  assert.ok(seq.indexOf('published-base.mjs preserve') < seq.indexOf('decide.mjs identity'), 'every published line is held before the identity check');
+  assert.ok(!/SUPERSEDE/.test(stepOf(publish, 'Refuse a live publish that is not allowed')), 'a rehearsal is refused with live whatever the supersede says');
 });
 
 test('trust: the scanner and the layout check hold no secret; the TEST key is read only by server-map, the release key only by server-publish, in environment vmap-sign', () => {
@@ -93,7 +130,7 @@ test('trust: the scanner and the layout check hold no secret; the TEST key is re
 });
 
 test('no run block takes an expression: every input and output reaches a script through env', () => {
-  assert.equal(runSteps(windows).length, 11, 'every run step of the Windows jobs was found');
+  assert.equal(runSteps(windows).length, 12, 'every run step of the Windows jobs was found');
   assert.equal(runSteps(map).length, 13, 'every run step of server-map was found');
   assert.equal(runSteps(publish).length, 10, 'every run step of server-publish was found');
   for (const r of runSteps(wf)) assert.ok(!r.includes('${{'), r.split('\n').find((l) => l.includes('${{')));

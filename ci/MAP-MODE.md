@@ -1397,6 +1397,12 @@ default is (`.github/sr-pipeline/README.md`, "The server check's loader ref"). T
 (`decide.mjs identity --repo ModLoaderServer`) runs in `server-map` and again before the release key is used, unless
 `rehearsal` is set.
 
+**Supersede (server).** To release an already published server CL again with added rows, dispatch `sr-server-check.yml` with
+`supersede` set to the seq the live server file serves now (owner's OK, as for `live`; never `rehearsal`; without `live` it is a staging dry run).
+It lifts only the "already released" hold: every published line must still be held unchanged (`published-base.mjs preserve` and the publish gate),
+the named seq must be a `ModLoaderServer` release of that CL in the history, and the new file must change what is served. The history entry
+`ModLoaderServer:<CL>` is replaced by the new seq and carries `supersedes`. A row that must change or go is not a supersede.
+
 **Name check.** A scanner that checks names gives each scan row `viaCall` (the address was reached by following a call
 site) and `nameMatch` (`true`: the exe's PDB has the key's qualified name at exactly that address; `false`: it does not;
 `null`: no PDB, an unreadable one, or not a function row). `server-scan-rows.mjs` drops a row with `nameMatch` false,
