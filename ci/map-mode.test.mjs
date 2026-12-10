@@ -1190,6 +1190,29 @@ test('server: an extra layout key gets a row when it resolves; when it does not,
   assert.ok(!out.map.fields.some((f) => f.key === 'FCrMinedResource::Count'));
 });
 
+test('server: a flag bit the scan measured gets a field row with its mask, and an unmeasured one none', () => {
+  const key = 'FUObjectItem::Unreachable';
+  const run = (entry) => {
+    const input = serverInput();
+    const report = JSON.stringify({ keys: [{ key, ...entry }] });
+    return serverMode(null, { ...input, layout: [...input.layout, ...parseLayoutReport(report, 'layout')] }, { clientFeed: clientFeed() });
+  };
+  const ok = run({ result: 'OK', offset: 11, size: 1, boolMask: 16 });
+  assert.deepEqual(ok.problems, []);
+  const row = ok.map.fields.find((r) => r.key === key);
+  assert.deepEqual([row.cl, row.offset, row.size, row.mask], [127004, 0xB, 1, 0x10]);
+  assert.match(exportFeed(ok.map), /^field	FUObjectItem::Unreachable	127004	0xB	0x1	0x10	-$/m);
+  // The published file keeps its lines and gains this one.
+  const base = parseFeed(fixt('server.feed.txt'), 'base', { server: true });
+  assert.deepEqual(preserveCheck(parseFeed(exportFeed(ok.map), 'next', { server: true }), base).violations, []);
+  for (const result of ['NOMEMBER', 'NOTYPE', 'AMBIGUOUS', 'BITFIELD']) {
+    const out = run({ result });
+    assert.deepEqual(out.problems, [], result);
+    assert.ok(out.unplaced.some((u) => u.key === key && u.result === result), result);
+    assert.equal(out.text, fixt('server.h'), result);
+  }
+});
+
 test('server and complete from the command line, then export-feed --server', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mapmode-server-'));
   const h = join(dir, 'server.h');

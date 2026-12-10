@@ -445,7 +445,8 @@ test('ci/server-extra-keys.txt: the gatherable keys, none of them in the gating 
     'FMassEntityManager::ConstSharedFragmentsContainer',
     'FHttpServerRequest::Verb',
   ]);
-  assert.equal(lines.length, 92, 'keys listed');
+  assert.equal(lines.length, 93, 'keys listed');
+  assert.ok(lines.includes('FUObjectItem::Unreachable'));
   assert.equal(new Set(lines).size, lines.length, 'no key twice');
   for (const k of lines) assert.match(k, /^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)?(?:<[^>]*>::[A-Za-z_][A-Za-z0-9_]*)?$/, k);
   const layout = new Set(read('ci', 'server-keys.txt').split('\n').map((l) => l.trim()));
