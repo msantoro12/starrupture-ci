@@ -13,6 +13,7 @@ FMassEntityManager::ConstSharedFragmentsContainer
 FHttpServerRequest::Verb
 AAIController::BrainComponent
 AActor::bAlwaysRelevant
+APlayerController::PlayerState
 FCrElectricityParameters
 FAuItemsStoreComponentState
 FAuItemsStoreComponentState::ItemsInstancesSaveData

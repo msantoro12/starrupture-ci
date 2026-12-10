@@ -96,7 +96,7 @@ import { pathToFileURL } from 'node:url';
 import { ParseError } from './layout-diff.mjs';
 import { diffLayoutReports, parseLayoutReport, selectKeys } from './layout-table.mjs';
 import { parseNativeKeys } from './apply-proposals.mjs';
-import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, MapError, addAbsentField, addField, emit, parse, parseKeys, unionKeys } from './version-map.mjs';
+import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, MapError, addAbsentField, addField, emit, parse, parseHeld, parseKeys, unionKeys } from './version-map.mjs';
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const hex = (n) => '0x' + n.toString(16).toUpperCase();
@@ -163,7 +163,7 @@ const NO_ENTRY = 'NO_ENTRY';
 
 // Plans the rows. next/base: arrays of { key, result, offset?, size?, boolMask? };
 // uses: parseUses() or null. Returns { problems, rows, absent, covered, notes, degraded }.
-export function planFieldRows(keys, next, base, cl, uses = null, sources = new Map(), baseMissing = null, carried = []) {
+export function planFieldRows(keys, next, base, cl, uses = null, sources = new Map(), baseMissing = null, carried = [], held = new Set()) {
   const problems = [];
   const notes = [];
   const alerts = [];
@@ -173,8 +173,14 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
   const degraded = new Map();
   const optional = keys.optionalFields ?? new Set();
   const optionalBy = keys.optionalBy ?? new Map();
-  const natives = [...keys.native.keys()].sort(cmp);
-  const fields = [...keys.fields].sort(cmp);
+  // A held key (ci/held-keys.txt) gets no row, present or absent, and gates nothing: it is in none of the lists below.
+  const free = (key) => !held.has(key);
+  const natives = [...keys.native.keys()].filter(free).sort(cmp);
+  const fields = [...keys.fields].filter(free).sort(cmp);
+  for (const key of [...new Set([...keys.native.keys(), ...keys.fields, ...(uses?.size.keys() ?? []), ...carried])].filter((k) => held.has(k)).sort(cmp)) {
+    notes.push(`${key}: held (ci/held-keys.txt); no row on CL-${cl}`);
+    covered.add(classOf(key));
+  }
   const ownersOf = (key) => [...new Set([...(keys.owners?.get(key) ?? []), ...(uses?.owners.get(key) ?? [])])].sort(cmp);
   const degrade = (owner, key, severity, why) => {
     if (!degraded.has(owner)) degraded.set(owner, []);
@@ -332,7 +338,7 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
   // paths above degrade or refuse what depended on it.
   if (uses) {
     const have = new Set(rows.map((r) => r.key));
-    for (const key of [...uses.size.keys()].sort(cmp)) {
+    for (const key of [...uses.size.keys()].filter(free).sort(cmp)) {
       if (have.has(key)) continue;
       const n = nextBy.get(key);
       if (!n) { problems.push(`class ${key}: a component requests its size, and the new build's report has no entry`); continue; }
@@ -341,7 +347,7 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
     }
   }
   const listed = new Set([...rows.map((r) => r.key), ...keys.native.keys(), ...keys.fields]);
-  for (const key of [...new Set(carried)].sort(cmp).filter((k) => !listed.has(k))) {
+  for (const key of [...new Set(carried)].sort(cmp).filter((k) => free(k) && !listed.has(k))) {
     const n = nextBy.get(key);
     const cls = isClassKey(key);
     if (registerSized(key, n?.size)) notes.push(`${key}: carried from the published build; its PDB size is the register's, no row`);
@@ -357,11 +363,11 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
 }
 
 // The header text with the rows added, or the reasons it was refused.
-export function fieldRows(headerText, { cl, keys, next, base, uses = null, sources = new Map(), baseMissing = null, carried = [] }) {
+export function fieldRows(headerText, { cl, keys, next, base, uses = null, sources = new Map(), baseMissing = null, carried = [], held = new Set() }) {
   const map = parse(headerText, 'the header');
   if (map.flavour !== 'loader') throw new MapError('field rows go into the loader map; this header is a plugin map');
   if (!map.builds.some((b) => b.cl === cl)) throw new MapError(`CL-${cl} is not in the build table; add the build first (map-mode.mjs write, or version-map.mjs add-build)`);
-  const plan = planFieldRows(keys, next, base, cl, uses, sources, baseMissing, carried);
+  const plan = planFieldRows(keys, next, base, cl, uses, sources, baseMissing, carried, held);
   const problems = [...plan.problems];
   const out = parse(emit(map), 'the header');
   let added = 0;
@@ -443,7 +449,7 @@ export function main(argv) {
   const fromCheck = o['native-keys'] !== undefined || o['layout-keys'] !== undefined;
   const keysOk = fromCheck ? !!(o['native-keys'] && o['layout-keys']) && !o.keys.length : o.keys.length > 0 && o.uses === undefined;
   if (cmd !== 'write' || !header || !o.cl || !o.next || !keysOk || !/^\d+$/.test(o.cl)) {
-    process.stderr.write('usage: field-rows.mjs write <header> --cl <CL> --next <layout.json> [--base <layout.json> | --base-missing <reason>] (--keys <keys.txt>... | --native-keys <native-keys.txt> --layout-keys <list> [--uses <uses.txt> [--sources <commits.json>]]) [--carry-keys <file>] [--report <file>]\n');
+    process.stderr.write('usage: field-rows.mjs write <header> --cl <CL> --next <layout.json> [--base <layout.json> | --base-missing <reason>] (--keys <keys.txt>... | --native-keys <native-keys.txt> --layout-keys <list> [--uses <uses.txt> [--sources <commits.json>]]) [--carry-keys <file>] [--held <list>] [--report <file>]\n');
     return EXIT_ERROR;
   }
   try {
@@ -453,7 +459,7 @@ export function main(argv) {
     const uses = o.uses ? parseUses(readFileSync(o.uses, 'utf8'), o.uses) : null;
     const next = parseLayoutReport(readFileSync(o.next, 'utf8'), o.next);
     const base = o.base ? parseLayoutReport(readFileSync(o.base, 'utf8'), o.base) : null;
-    const out = fieldRows(readFileSync(header, 'utf8'), { cl: Number(o.cl), keys, next, base, uses, sources: o.sources ? keySourcesOf(readFileSync(o.sources, 'utf8')) : new Map(), baseMissing: o['base-missing'] ?? null, carried: o['carry-keys'] ? readFileSync(o['carry-keys'], 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [] });
+    const out = fieldRows(readFileSync(header, 'utf8'), { cl: Number(o.cl), keys, next, base, uses, sources: o.sources ? keySourcesOf(readFileSync(o.sources, 'utf8')) : new Map(), baseMissing: o['base-missing'] ?? null, carried: o['carry-keys'] ? readFileSync(o['carry-keys'], 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [], held: o.held ? parseHeld(readFileSync(o.held, 'utf8'), o.held).client : new Set() });
     const report = { written: !!out.text, cl: Number(o.cl), added: out.added, rows: out.rows, absent: out.absent, degraded: out.degraded, covered: out.covered, notes: out.notes, alerts: out.alerts, problems: out.problems };
     if (o.report) writeFileSync(o.report, JSON.stringify(report, null, 2) + '\n');
     if (!out.text) {

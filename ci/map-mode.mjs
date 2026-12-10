@@ -58,7 +58,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   EXIT_BAD_SIGNATURE, EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, KIND, MapError, SERVER_SCOPED_KEY, SignatureRefused, addAbsent, addBuild, addField, addFunction, buildMismatch, checkMap, emit, emptyMap, importPublished, isGlobalKind,
-  keepPublished, parse, parseFeed, parseKeys, parseRowList, parseSignedFeedRows, readPublished, replaceBuild, unionKeys,
+  keepPublished, parse, parseFeed, parseHeld, parseKeys, parseRowList, parseSignedFeedRows, readPublished, replaceBuild, unionKeys,
 } from './version-map.mjs';
 import { ParseError } from './layout-diff.mjs';
 import { REFLECTED_SIZE_KEYS, registerSized } from './field-rows.mjs';
@@ -278,8 +278,9 @@ export function planRows(rows, { cl }) {
 
 // Applies the plan to a clone of the map. Returns { map, added, pruned, problems }.
 // keep: a test on a function row; a row it accepts is never pruned (the published feed's rows).
-export function writeRows(map, input, { keep = () => false } = {}) {
-  const { cl, rows, patches, ranks } = readObservations(input);
+export function writeRows(map, input, { keep = () => false, held = new Set() } = {}) {
+  const { rows: observed, cl, patches, ranks } = readObservations(input);
+  const rows = observed.filter((r) => !held.has(r.key));
   const plan = planRows(rows, { cl });
   const problems = [...plan.problems];
   if (map.flavour !== 'loader') throw new MapError(`map mode writes the loader map; this header is a ${map.flavour} map${map.flavour === 'server' ? ' (the server command writes it)' : ''}`);
@@ -342,13 +343,13 @@ export function writeRows(map, input, { keep = () => false } = {}) {
 // remeasure (test runs only): a CL already in the build table is measured again.
 // Its build row is replaced by the input's and its rows are dropped, so the write
 // below measures them afresh instead of refusing on another exe or source.
-export function mapMode(headerText, input, { keys = [], remeasure = false, keep } = {}) {
+export function mapMode(headerText, input, { keys = [], remeasure = false, keep, held } = {}) {
   const map = parse(headerText, 'the header');
   const cl = Number(input.cl);
   if (remeasure && input.build && map.builds.some((b) => b.cl === cl)) {
     replaceBuild(map, { cl, stamp: numberOf(input.build.stamp, 'build.stamp'), size: numberOf(input.build.size, 'build.size', { lo: 1 }), source: input.build.source });
   }
-  const out = writeRows(map, input, { keep });
+  const out = writeRows(map, input, { keep, held });
   if (out.map && keys.length) {
     const left = checkMap(out.map, unionKeys(keys));
     if (left.length) return { ...out, map: null, text: null, problems: left.map((l) => `coverage: ${l}`) };
@@ -624,6 +625,11 @@ function readFeedFile(path, what, opts = {}) {
 
 // ---- Command line -------------------------------------------------------------
 
+// The keys --held names for one of the two files (ci/held-keys.txt); none without --held.
+function heldOf(o, file) {
+  return o.held ? parseHeld(readFileSync(o.held, 'utf8'), o.held)[file] : new Set();
+}
+
 export function main(argv) {
   const [cmd, header, ...rest] = argv;
   const o = { keys: [] };
@@ -640,9 +646,14 @@ export function main(argv) {
       const map = parse(readFileSync(header, 'utf8'), 'the header');
       const cl = numberOf(o.cl, '--cl', { lo: 1 });
       // A server header with a key list: each key of the list needs a row on the CL (a server file has no absent rows).
-      const out = map.flavour === 'server' && o.keys.length
-        ? serverCompleteness(map, cl, unionKeys(o.keys.map((p) => parseKeys(layoutKeyLines(readFileSync(p, 'utf8')), p))))
-        : completeness(map, cl, Array.isArray(written.absences) ? written.absences : []);
+      // A held key is not asked for (--held).
+      const held = heldOf(o, map.flavour === 'server' ? 'server' : 'client');
+      let out;
+      if (map.flavour === 'server' && o.keys.length) {
+        const keys = unionKeys(o.keys.map((p) => parseKeys(layoutKeyLines(readFileSync(p, 'utf8')), p)));
+        for (const key of held) { keys.native.delete(key); keys.fields.delete(key); }
+        out = serverCompleteness(map, cl, keys);
+      } else out = completeness(map, cl, [...(Array.isArray(written.absences) ? written.absences : []), ...[...held].map((key) => ({ key }))]);
       if (o.report) writeFileSync(o.report, JSON.stringify({ ...written, ...out }, null, 2) + '\n');
       for (const k of out.missing) process.stderr.write(`missing: ${k}\n`);
       process.stdout.write(`${out.line}\n`);
@@ -703,9 +714,9 @@ export function main(argv) {
     }
   }
   if (cmd !== 'write' || !header || !o.input) {
-    process.stderr.write('usage: map-mode.mjs write <header> --input <observations.json> [--keys <keys.txt>]... [--report <file>] [--remeasure true] [--published <signed feed> [--retired <file>]]\n'
+    process.stderr.write('usage: map-mode.mjs write <header> --input <observations.json> [--keys <keys.txt>]... [--report <file>] [--remeasure true] [--published <signed feed> [--retired <file>]] [--held <list>]\n'
       + '       map-mode.mjs assemble <scans.json> --out <observations.json> [--carry <carry.json> --base <header>]\n'
-      + '       map-mode.mjs complete <header> --cl <CL> [--report <write report>] [--keys <keys.txt>]...   (--keys: a server header only)\n'
+      + '       map-mode.mjs complete <header> --cl <CL> [--report <write report>] [--keys <keys.txt>]... [--held <list>]   (--keys: a server header only)\n'
       + '       map-mode.mjs server <server header> --cl <CL> --stamp <hex> --size <hex> --build-id <Steam build id> (--layout <layout.json> | --scan <scan.json>)\n'
       + '                         [--base <feed>] [--client-feed <feed>] [--report <file>]\n');
     return EXIT_ERROR;
@@ -725,7 +736,9 @@ export function main(argv) {
         return EXIT_BAD_SIGNATURE;
       }
     } else if (o.retired) throw new MapError('--retired needs --published');
-    const out = mapMode(readFileSync(header, 'utf8'), input, { keys, remeasure: o.remeasure === 'true', keep });
+    // A held key (--held) is not observed: no new row for it, and nothing it reports refuses the write.
+    const held = heldOf(o, 'client');
+    const out = mapMode(readFileSync(header, 'utf8'), input, { keys, remeasure: o.remeasure === 'true', keep, held });
     const report = { written: !!out.map, added: out.added ?? 0, pruned: out.pruned ?? 0, problems: out.problems, notes: out.notes ?? [], alerts: out.alerts ?? [], absences: out.absences ?? [], patches: out.patches ?? [] };
     if (o.report) writeFileSync(o.report, JSON.stringify(report, null, 2) + '\n');
     if (!out.map) {

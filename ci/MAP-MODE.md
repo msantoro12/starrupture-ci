@@ -697,7 +697,7 @@ the clock has not passed it. The private key is read from the environment variab
 higher `seq`. `verify` exits 3 when it refuses a file.
 
 **The feed carries every build in the header** (owner, 2026-11-08: every build we can reach).
-`export-feed <header> --out <file>` writes the whole map. A feed over the size cap
+`export-feed <header> --out <file>` writes the whole map, less the new rows of held keys with `--held`. A feed over the size cap
 (`FEED_MAX_BYTES`, 1,040,000 bytes, under the 1 MiB (1,048,576 bytes) loaders from v1.23.0 accept,
 with room for the `seq` and `sig` lines) is refused with its size, before anything is signed.
 
@@ -841,6 +841,21 @@ published key found at another address. The `map mode` job then fails and the al
 with that line. Nothing is signed or published. Check the Steam build id of the run against the one in the feed.
 
 After the fix is on `main`, run again (`gh workflow run sr-watch.yml --ref main -f force=true`).
+
+**Held keys.** `ci/held-keys.txt` lists keys that are measured but not yet proven in a game test. A line
+is `<key>` for both files, or `<key> client` / `<key> server` for one.
+
+- Loader header (`auto/update-<CL>`): `map-mode.mjs write` and `field-rows.mjs write` take `--held` and
+  write no new row, present or absent, for a held key.
+- Gates: those two and `map-mode.mjs complete` ask nothing of a held key, so it never holds a publish
+  through the function-row or field-row gates. The field-row report names it in its notes.
+- Published files: `version-map.mjs export-feed --held --published` carries for a held key only the rows
+  the published file already has, exactly as published. So a held key adds, changes and removes none.
+  It names the held keys the header has no row for (all of the client's on a normal run), so a misspelt
+  key can be seen there.
+
+To release a key, delete its line. A run that measures a build writes its rows from then on; a build
+already published gets them by a supersede.
 
 ## Staging and promotion (dry run)
 

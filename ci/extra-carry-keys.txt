@@ -1,5 +1,5 @@
-# Extra carry keys: field keys the loader reads that no published build has a row for yet and no
-# component's key list names. The client check asks a new build's scan for them with the carried keys
+# Extra carry keys: field keys the loader reads that no component's key list names and that a published
+# build may have no row for. The client check asks a new build's scan for them with the carried keys
 # of the published feed (ci/MAP-MODE.md, "Carried field keys"): a key that resolves gets a row, one
 # that does not gets a note only. A build the feed already holds is asked only for the keys here that it
 # has no row for, so a supersede can add them. One key per line. A line can go once the published feed
@@ -14,3 +14,7 @@ ACrAPHelper::SnapState
 FCrHelperSnapState::SnappedActors
 FActorInstanceHandle::ManagerInterface
 UCrBuildingComponent::HelperLocation
+FCrHelperSnapState
+AActor::bAlwaysRelevant
+APlayerController::PlayerState
+UObject::ClassPrivate

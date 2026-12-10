@@ -2876,7 +2876,7 @@ test('publish job: the chain seq must still rise above the live seq, the plan mu
   let r = runPublishStep(fx, step);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(readFileSync(join(fx.dir, 'last-seq.txt'), 'utf8').trim(), '100');
-  assert.ok(callsOf(fx.dir).some((c) => /^version-map export-feed chain\/version_map\.generated\.h --out feed\.again\.txt$/.test(c)), 'cut again from the chain header');
+  assert.ok(callsOf(fx.dir).some((c) => /^version-map export-feed chain\/version_map\.generated\.h --out feed\.again\.txt --held tool\/ci\/held-keys\.txt --published live\/version-map-client\.v1\.txt$/.test(c)), 'cut again from the chain header, held keys left out');
   // The plan states the same seq: fine.
   fx = publishFixture({ planSeq: 200 });
   assert.equal(runPublishStep(fx, step).status, 0);
@@ -5596,4 +5596,13 @@ echo "$PERM"
     assert.equal(bad.r.status, 2, JSON.stringify(env));
     assert.equal(bad.calls, '');
   }
+});
+
+test('held keys: the header writers and gates take --held, and each feed export holds them', () => {
+  const mm = job('map-mode');
+  assert.match(mm, /map-mode\.mjs write "\$header" [^\n]*--held tool\/ci\/held-keys\.txt/);
+  assert.match(mm, /map-mode\.mjs complete "\$header" [^\n]*--held tool\/ci\/held-keys\.txt/);
+  assert.match(mm, /field-rows\.mjs write [^\n]*\n[^\n]*--held tool\/ci\/held-keys\.txt/);
+  const exports = [...wf.matchAll(/held=\(--held tool\/ci\/held-keys\.txt\)\n[^\n]*held\+=\(--published [^\n]*\n[^\n]*version-map\.mjs export-feed [^\n]*"\$\{held\[@\]\}"\n/g)];
+  assert.equal(exports.length, [...wf.matchAll(/version-map\.mjs export-feed /g)].length);
 });

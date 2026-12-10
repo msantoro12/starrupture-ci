@@ -617,7 +617,7 @@ jobs:
           CL: ${{ steps.res.outputs.cl }}
         run: |
           set -euo pipefail
-          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --keys tool/ci/server-keys.txt --report out/complete-report.json \
+          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --held tool/ci/held-keys.txt --keys tool/ci/server-keys.txt --report out/complete-report.json \
             || { echo "::error::a layout key has no row for CL-$CL in the server header (the keys are listed above); nothing was made from this run"; exit 2; }
 
       # Reported, not gating: the scan finds the globals and the loader's own function rows; the other function keys have no scanner row yet.
@@ -627,7 +627,7 @@ jobs:
         run: |
           set -uo pipefail
           code=0
-          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --keys tool/ci/server-function-keys.txt --report out/function-keys.json > function-keys.txt 2>&1 || code=$?
+          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --held tool/ci/held-keys.txt --keys tool/ci/server-function-keys.txt --report out/function-keys.json > function-keys.txt 2>&1 || code=$?
           cat function-keys.txt
           case "$code" in 0|3) ;; *) echo "::error::map-mode complete exited $code on the function key list"; exit 2 ;; esac
           { echo "### Server function and global keys"; echo; sed 's/^/    /' function-keys.txt; echo; echo "Not gating: the scan makes the rows of the keys the loader's scanner knows; server-row-alert raises the others."; } >> "$GITHUB_STEP_SUMMARY"
@@ -643,7 +643,7 @@ jobs:
           set -uo pipefail
           if [ "$CL" = "$BASELINE_CL" ]; then echo "CL-$CL is the loader's own baseline; its rows are not required."; exit 0; fi
           code=0
-          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --keys tool/ci/server-required-rows.txt > required-rows.txt 2>&1 || code=$?
+          node tool/ci/map-mode.mjs complete out/server.h --cl "$CL" --held tool/ci/held-keys.txt --keys tool/ci/server-required-rows.txt > required-rows.txt 2>&1 || code=$?
           cat required-rows.txt
           case "$code" in
             0) ;;
@@ -657,7 +657,10 @@ jobs:
           CL: ${{ steps.res.outputs.cl }}
         run: |
           set -euo pipefail
-          node tool/ci/version-map.mjs export-feed out/server.h --out out/server.feed.txt --server
+          # Keys in ci/held-keys.txt get no new row: for them the file holds only what the published one has.
+          held=(--held tool/ci/held-keys.txt)
+          if [ "$FIRST_PUBLISH" != true ]; then held+=(--published published-base/version-map-server.v1.txt); fi
+          node tool/ci/version-map.mjs export-feed out/server.h --out out/server.feed.txt --server "${held[@]}"
           if [ "$FIRST_PUBLISH" != true ]; then
             kept=0
             node tool/ci/published-base.mjs preserve out/server.feed.txt --published published-base/version-map-server.v1.txt --report out/preserve.json || kept=$?
@@ -876,7 +879,9 @@ jobs:
           [ "$seq" -gt "$last_seq" ] || { echo "::error::the chain's seq $seq no longer rises above the published server seq $last_seq (another publish landed since); nothing was signed, the chain has to run again"; exit 2; }
           echo "CHAIN_SEQ=$seq" >> "$GITHUB_ENV"
           # The file to sign must be the one the map job staged: cut again from its header, byte for byte.
-          node tool/ci/version-map.mjs export-feed chain/server.h --out feed.again.txt --server
+          held=(--held tool/ci/held-keys.txt)
+          if [ "$FIRST_PUBLISH" != true ]; then held+=(--published live/version-map-server.v1.txt); fi
+          node tool/ci/version-map.mjs export-feed chain/server.h --out feed.again.txt --server "${held[@]}"
           cmp -s chain/server.feed.txt feed.again.txt || { echo "::error::the server file the map job staged differs from the export of its header; nothing was signed"; exit 2; }
           # The published server file, read again now, must still be held line for line.
           if [ "$FIRST_PUBLISH" != true ]; then

@@ -819,7 +819,8 @@ test('the command line takes --carry-keys: one key per line, comments and blank 
 
 // ci/extra-carry-keys.txt: the keys `version-map.mjs carry-keys --extra` adds to the carried list.
 const EXTRA = readFileSync(join(here, 'extra-carry-keys.txt'), 'utf8').split(/\r?\n/).filter((l) => l && !l.startsWith('#'));
-const extraEntries = () => EXTRA.map((key, i) => ent(key, 0x10 * i, 4));
+// A class key (no `::`) is a struct's own size: the pipeline writes it at offset 0.
+const extraEntries = () => EXTRA.map((key, i) => ent(key, key.includes('::') ? 0x10 * i : 0, 4));
 const withHandRows = () => {
   const map = parse(header(), 'the header');
   for (const e of extraEntries()) addField(map, { key: e.key, cl: 130000, offset: e.offset, size: e.size });
@@ -829,7 +830,8 @@ const withHandRows = () => {
 test('an extra carry key the new build resolves gets its row', () => {
   assert.deepEqual(EXTRA, ['TClassMap<EClassRepNodeMapping>::Map', 'FObjectKey::ObjectIndex', 'FObjectKey::ObjectSerialNumber', 'UCrBuildingComponent::PlacementLocation',
     'FActorInstanceHandle::InstanceIndex', 'UCrMassBuildingSpawnerSubsystem::LastSpawnFrame', 'ACrAPHelper::SnapState', 'FCrHelperSnapState::SnappedActors',
-    'FActorInstanceHandle::ManagerInterface', 'UCrBuildingComponent::HelperLocation']);
+    'FActorInstanceHandle::ManagerInterface', 'UCrBuildingComponent::HelperLocation', 'FCrHelperSnapState', 'AActor::bAlwaysRelevant',
+    'APlayerController::PlayerState', 'UObject::ClassPrivate']);
   const out = fieldRows(header(), { cl: 130000, keys: keys(), next: [...next(), ...extraEntries()], base: base(), carried: EXTRA });
   assert.deepEqual(out.problems, []);
   for (const e of extraEntries()) assert.deepEqual(row(out.text, e.key), { key: e.key, cl: 130000, offset: e.offset, size: 4, mask: 0, member: null });
@@ -857,4 +859,19 @@ test('extra carry keys over hand rows: equal values pass and add nothing, a diff
   const other = fieldRows(hand, { cl: 130000, keys: keys(), next: [...next(), ent(EXTRA[1], 0x99, 4)], base: base(), carried: EXTRA });
   assert.equal(other.text, null);
   assert.ok(other.problems.some((p) => p.includes(EXTRA[1])));
+});
+
+test('a held key gets no row and gates nothing: not gone, not unreadable, not asked of anyone', () => {
+  const n = next().map((e) => (e.key === 'UCrGameInstance::ServerSessionName' ? { key: e.key, result: 'BITFIELD' } : e));
+  const held = new Set(['UCrGameInstance::ServerSessionName', 'UCrOld::Removed', 'ACrCrafter::CraftComponent']);
+  const blocked = fieldRows(header(), { cl: 130000, keys: keys(), next: n, base: base() });
+  assert.equal(blocked.text, null, 'without the hold the unreadable native key refuses the rows');
+  const out = fieldRows(header(), { cl: 130000, keys: keys(), next: n, base: base(), held });
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.absent, []);
+  assert.deepEqual(out.degraded, {});
+  for (const key of held) assert.equal(row(out.text, key), undefined, key);
+  assert.deepEqual(parse(out.text).absentFields ?? [], []);
+  assert.ok(['UCrGameInstance', 'UCrOld', 'ACrCrafter'].every((c) => out.covered.includes(c)), 'decide counts the class as settled');
+  assert.ok(out.notes.some((x) => x.startsWith('UCrOld::Removed: held')));
 });

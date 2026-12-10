@@ -445,7 +445,8 @@ test('ci/server-extra-keys.txt: the gatherable keys, none of them in the gating 
     'FMassEntityManager::ConstSharedFragmentsContainer',
     'FHttpServerRequest::Verb',
   ]);
-  assert.equal(lines.length, 93, 'keys listed');
+  assert.equal(lines.length, 94, 'keys listed');
+  assert.ok(lines.includes('APlayerController::PlayerState'));
   assert.ok(lines.includes('FUObjectItem::Unreachable'));
   assert.equal(new Set(lines).size, lines.length, 'no key twice');
   for (const k of lines) assert.match(k, /^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)?(?:<[^>]*>::[A-Za-z_][A-Za-z0-9_]*)?$/, k);
@@ -541,4 +542,12 @@ test('gate: each signing of a server file comes right after the publish gate on 
     assert.doesNotMatch(step, /\n {8}(if|continue-on-error):|\|\||secrets\./);
   }
   assert.ok(map.includes('out/server-result.json'), 'the publish job gets the scanned exe identity');
+});
+
+test('held keys: each completeness gate takes --held, and each feed export holds them', () => {
+  const gates = [...wf.matchAll(/map-mode\.mjs complete out\/server\.h [^\n]*/g)].map((m) => m[0]);
+  assert.equal(gates.length, 3);
+  for (const g of gates) assert.ok(g.includes('--held tool/ci/held-keys.txt'), g);
+  const exports = [...wf.matchAll(/held=\(--held tool\/ci\/held-keys\.txt\)\n[^\n]*held\+=\(--published [^\n]*\n[^\n]*version-map\.mjs export-feed [^\n]*"\$\{held\[@\]\}"\n/g)];
+  assert.equal(exports.length, [...wf.matchAll(/version-map\.mjs export-feed /g)].length);
 });
