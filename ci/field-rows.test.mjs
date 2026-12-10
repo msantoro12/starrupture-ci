@@ -783,6 +783,38 @@ test('a register-sized key sized from reflection (0x18) gets its row, moved or c
   }
 });
 
+test('a register-sized key that moved gets no row at the register size', () => {
+  const key = 'FTransform::Scale3D';
+  const out = fieldRows(header(), { cl: 130000, keys: unionKeys([parseKeys(`${KEYS}field ${key}
+`)]), next: [...next(), ent(key, 0x50, 0x20)], base: [...base(), ent(key, 0x40, 0x20)] });
+  assert.deepEqual(out.problems, []);
+  assert.ok(out.notes.includes(`${key}: PDB size is the register's; no row`));
+  assert.equal(row(out.text, key), undefined);
+});
+
+test('a register-sized key new on this build gets its row when sized from reflection (0x18)', () => {
+  const key = 'FTransform::Scale3D';
+  const out = fieldRows(header(), { cl: 130000, keys: unionKeys([parseKeys(`${KEYS}field ${key}
+`)]), next: [...next(), ent(key, 0x40, 0x18)], base: base() });
+  assert.deepEqual(out.problems, []);
+  assert.ok(out.notes.includes(`${key}: new on this build; the reference has no entry for it, so the row is the new build's`));
+  assert.deepEqual([row(out.text, key).offset, row(out.text, key).size], [0x40, 0x18]);
+});
+
+test('a register-sized key that moved gets no row; one new on this build gets a row only at 0x18', () => {
+  const key = 'FTransform::Scale3D';
+  const listed = () => unionKeys([parseKeys(`${KEYS}field ${key}
+`)]);
+  const moved = fieldRows(header(), { cl: 130000, keys: listed(), next: [...next(), ent(key, 0x50, 0x20)], base: [...base(), ent(key, 0x40, 0x20)] });
+  assert.deepEqual(moved.problems, []);
+  assert.equal(row(moved.text, key), undefined);
+  assert.ok(moved.notes.includes(`${key}: PDB size is the register's; no row`));
+  const added = fieldRows(header(), { cl: 130000, keys: listed(), next: [...next(), ent(key, 0x40, 0x18)], base: base() });
+  assert.deepEqual(added.problems, []);
+  assert.deepEqual([row(added.text, key).offset, row(added.text, key).size], [0x40, 0x18]);
+  assert.ok(added.notes.includes(`${key}: new on this build; the reference has no entry for it, so the row is the new build's`));
+});
+
 test('the command line takes --carry-keys: one key per line, comments and blank lines skipped', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fieldrows-'));
   const w = (name, doc) => { writeFileSync(join(dir, name), typeof doc === 'string' ? doc : JSON.stringify(doc)); return join(dir, name); };

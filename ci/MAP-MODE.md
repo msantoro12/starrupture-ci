@@ -497,7 +497,7 @@ built for as well as the new one.
   as well. The recorded run is not looked up, because runs age out and the file must not.
 - The file is also checked against the header itself. Every key that has a field row in
   the header for that CL and an entry in the file must agree on offset, size and bool
-  mask (a class key is a size only; the two `FTransform` keys hold the register's size in the
+  mask (a class key is a size only; the two `FTransform` keys may hold the register's size in the
   file and the built size in the header, so their size is not compared). One disagreement refuses the file, and so does a file that
   covers fewer than half of the header's rows for that CL. A key that resolves on the new
   build but not on the reference build is new there: it gets a row from the new build's
