@@ -289,7 +289,7 @@ test('workflow: the scanner is the one the scanner job hashed; the report goes t
   assert.match(jobText('scanner'), /\/p:Configuration="Client Release"/);
   assert.match(jobText('scanner'), /repository: \$\{\{ env\.LOADER_REPO \}\}\n {10}ref: \$\{\{ env\.LOADER_SHA \}\}\n/, 'the released loader only, by commit');
   assert.match(wf, /\nenv:\n {2}LOADER_REPO: StarRupture-ModLoader\/StarRupture-ModLoader\n {2}LOADER_SHA: [0-9a-f]{40}\n/);
-  assert.match(step('Read the layouts'), /exit code: \$code"\n {10}# [^\n]*\n {10}exit 0\n?$/, 'the scanner\'s exit 1 is a result, not the step\'s exit code');
+  assert.match(step('Read the layouts'), /exit code: \$code"\n {10}exit 0\n?$/, 'the scanner\'s exit 1 is a result, not the step\'s exit code');
 });
 
 test('workflow: the leak gate checks the output folder before it is summarised and uploaded; the Steam folder is removed last, on any outcome', () => {
