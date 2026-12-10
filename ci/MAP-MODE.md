@@ -809,10 +809,11 @@ one:
 
 `ci/extra-carry-keys.txt` adds keys that have no published row yet, under the same rules, except
 that retiring a whole build does not stop the extra keys being carried (their notes also read "carried from
-the published build"). A line can go once the published feed has the key.
+the published build"). A line can go once the published feed has the key for every build that should serve it.
 
-A build the file already holds carries nothing; its rows are kept as above. The carry only adds rows to
-what the run measures. The scanner and the loader are not involved.
+A build the file already holds (a supersede) takes nothing from an older build; its rows are kept as above.
+It is asked only for the extra keys that it has no published row for, so a supersede can add
+them. The carry only adds rows to what the run measures. The scanner and the loader are not involved.
 
 **What a hold looks like.** The run never goes on with the loader header alone. Map mode ends in a
 `HOLD` decision (nothing is signed, staged or published), and the alert issue shows

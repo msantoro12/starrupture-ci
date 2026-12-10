@@ -827,7 +827,9 @@ const withHandRows = () => {
 };
 
 test('an extra carry key the new build resolves gets its row', () => {
-  assert.deepEqual(EXTRA, ['TClassMap<EClassRepNodeMapping>::Map', 'FObjectKey::ObjectIndex', 'FObjectKey::ObjectSerialNumber', 'UCrBuildingComponent::PlacementLocation']);
+  assert.deepEqual(EXTRA, ['TClassMap<EClassRepNodeMapping>::Map', 'FObjectKey::ObjectIndex', 'FObjectKey::ObjectSerialNumber', 'UCrBuildingComponent::PlacementLocation',
+    'FActorInstanceHandle::InstanceIndex', 'UCrMassBuildingSpawnerSubsystem::LastSpawnFrame', 'ACrAPHelper::SnapState', 'FCrHelperSnapState::SnappedActors',
+    'FActorInstanceHandle::ManagerInterface', 'UCrBuildingComponent::HelperLocation']);
   const out = fieldRows(header(), { cl: 130000, keys: keys(), next: [...next(), ...extraEntries()], base: base(), carried: EXTRA });
   assert.deepEqual(out.problems, []);
   for (const e of extraEntries()) assert.deepEqual(row(out.text, e.key), { key: e.key, cl: 130000, offset: e.offset, size: 4, mask: 0, member: null });

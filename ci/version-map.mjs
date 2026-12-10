@@ -62,8 +62,8 @@
 // and did not measure again, or measured as absent where the published row has an address (or with fewer owners);
 // a row it measured with other content stays, and check-preserve holds on it. It puts back nothing when the
 // run's build row for --cl is not the published one. carry-keys <keys file> writes (--out) the field keys of
-// the newest published build that the key list does not name, plus those of --extra (ci/extra-carry-keys.txt), for
-// a build the file does not hold yet. The retired
+// the newest published build that the key list does not name, plus those of --extra (ci/extra-carry-keys.txt). For
+// a build the file already holds it writes only the --extra keys that build has no row for. The retired
 // list is honoured by both, the changed list by restore-published. Both read the file only after its signature verifies.
 // Both lists: tab-separated `<function|field|build> <key> <CL> <reason>`, a reason on every entry;
 // see ci/retired-rows.txt.
@@ -852,19 +852,22 @@ export function restorePublished(map, published, cl, { retired = NO_ROWS, change
 
 // The field keys a build new to the published file carries over: every key with a field row on the
 // newest build of the file (the highest CL), that `have` (the run's key list) does not name and no
-// retired entry names on any build. A build the file already holds has none: restorePublished keeps
-// its rows. `extra` (ci/extra-carry-keys.txt) joins them: keys the published file has no row for yet,
-// under the same rules, except that a retired build says nothing about them.
-// Returns { from: the newest CL, or null when there are none to carry, keys: sorted }.
+// retired entry names on any build. A build the file already holds takes none from an older build:
+// restorePublished keeps its rows. `extra` (ci/extra-carry-keys.txt) joins them, under the same rules
+// except that a retired build says nothing about them. A held build (a supersede) is asked only for the
+// extra keys it has no row for.
+// Returns { from: the CL the keys are read against, or null when there are none, held, keys: sorted }.
 export function carriedFieldKeys(published, cl, have, { retired = NO_ROWS, extra = [] } = {}) {
-  const none = { from: null, keys: [] };
-  if (!published.builds.length || published.builds.some((b) => b.cl === cl)) return none;
-  const from = Math.max(...published.builds.map((b) => b.cl));
-  const feed = retired.has('build', '-', from) ? [] : published.fields.filter((r) => r.cl === from).map((r) => r.key);
+  const none = { from: null, held: false, keys: [] };
+  if (!published.builds.length) return none;
+  const held = published.builds.some((b) => b.cl === cl);
+  const from = held ? cl : Math.max(...published.builds.map((b) => b.cl));
+  const feed = held || retired.has('build', '-', from) ? [] : published.fields.filter((r) => r.cl === from).map((r) => r.key);
+  const served = new Set(held ? published.fields.filter((r) => r.cl === cl).map((r) => r.key) : []);
   const keys = [...new Set([...feed, ...extra])]
-    .filter((key) => !have.has(key) && !retired.hasKey('field', key))
+    .filter((key) => !have.has(key) && !served.has(key) && !retired.hasKey('field', key))
     .sort(cmp);
-  return keys.length ? { from, keys } : none;
+  return keys.length ? { from, held, keys } : none;
 }
 
 // ---- The keys the components use, and the coverage check ----------------------
@@ -1138,7 +1141,8 @@ export function main(argv) {
       const extra = opt.extra ? keyLines(opt.extra, 'the extra carry keys') : [];
       const out = carriedFieldKeys(published, num(opt, 'cl', { required: true }), have, { retired: lists.retired, extra });
       writeFileSync(opt.out, out.keys.map((k) => `${k}\n`).join(''));
-      process.stdout.write(out.from === null ? 'carry-keys: no field keys to carry\n' : `carry-keys: ${out.keys.length} field keys of CL-${out.from}${extra.length ? ' and the extra list' : ''} are not in the key list\n`);
+      const what = out.held ? `keys of the extra list have no published entry for CL-${out.from}` : `field keys of CL-${out.from}${extra.length ? ' and the extra list' : ''} are not in the key list`;
+      process.stdout.write(out.from === null ? 'carry-keys: no field keys to carry\n' : `carry-keys: ${out.keys.length} ${what}\n`);
     } else if (cmd === 'import-published') {
       const out = importPublished(load(), published, lists);
       if (!out.map) {
