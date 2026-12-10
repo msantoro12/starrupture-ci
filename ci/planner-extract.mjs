@@ -14,7 +14,8 @@
 //   - starrupture-ci holds no successful artifact sr-data-<branch>-<buildid>;
 //   - no extract run for that branch and build is queued or going.
 // Then, in this order:
-//   - two or more failed runs for the build: raise the alert issue once and stop trying;
+//   - two or more failed runs for the build: raise the alert issue once and stop trying. The alert names the stage, the
+//     cause of each failed run (job, step and first error line, best effort) and the command that starts the extract again;
 //   - something that uses the Steam session (the client check, the client rig, an extract, a symbol lookup, a layout scan, a private check) is queued
 //     or going: wait for a later run, so an extract never gets ahead of other work in the session's queue;
 //   - the last failed run for the build ended less than 6 hours ago: wait.
@@ -37,7 +38,7 @@ import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isMain } from './layout-diff.mjs';
-import { raise } from './pipeline-alert.mjs';
+import { causeText, collectCauses, raise } from './pipeline-alert.mjs';
 
 export const PLANNER_REPO = 'https://github.com/GoodStuffSoftware/star-rupture-planner';
 export const BACKOFF_HOURS = 6;
@@ -111,12 +112,17 @@ export function plan({ builds, ...shared }) {
   });
 }
 
+// The command that starts the extract of one build by hand. The text of every stop alert carries it.
+export const retryCommand = ({ repo, branch, buildid, pin }) => `gh workflow run sr-data-extract.yml -R ${repo} --ref main -f branch=${branch} -f buildid=${buildid} -f extractor_ref=${pin} -f build_only=false`;
+
+// failed: the failed runs, { url, conclusion?, cause? } (cause: the failed job and step with the first error line, when it could be read).
 export function alertBody({ owner, branch, buildid, pin, failed, repo }) {
-  return [`@${owner} the planner data extract for build ${buildid} of branch ${branch} has failed ${failed.length} times, so it is not tried again. Each try downloads about 46 GB and holds the Steam session.`,
+  return [`@${owner} the planner data extract (stage: sr-data-extract.yml) for build ${buildid} of branch ${branch} has failed ${failed.length} times, so it is not tried again. Each try downloads about 46 GB and holds the Steam session.`,
     '',
-    ...failed.map((r) => `- failed run: ${r.url}`),
+    'Cause of each failed run:',
+    ...failed.map((r) => `- failed run: ${r.url}: ${r.cause || (r.conclusion ? `no cause could be read (run ${r.conclusion})` : 'no cause could be read')}`),
     '',
-    `Once the cause is fixed, start it by hand: \`gh workflow run sr-data-extract.yml -R ${repo} --ref main -f branch=${branch} -f buildid=${buildid} -f extractor_ref=${pin} -f build_only=false\``].join('\n') + '\n';
+    `Once the cause is fixed, start it by hand: \`${retryCommand({ repo, branch, buildid, pin })}\``].join('\n') + '\n';
 }
 
 // The reconcile itself. `io` carries every outside effect, so a test can watch them.
@@ -137,7 +143,16 @@ export async function reconcile({ repo, branches, owner, pin, dryRun = false, no
     log(`${d.branch} ${d.buildid}: ${d.action} (${d.why})${d.retryAt ? `, next try ${d.retryAt}` : ''}`);
     if (dryRun) continue;
     if (d.action === 'start') io.dispatch({ branch: d.branch, buildid: d.buildid, pin });
-    if (d.action === 'alert') io.raiseAlert({ title: alertTitle(d.branch, d.buildid), body: alertBody({ owner, branch: d.branch, buildid: d.buildid, pin, failed: failuresOf(runs, d.branch, d.buildid), repo }) });
+    if (d.action === 'alert') {
+      // The cause is best effort: an unreadable log still raises the alert, with the run link and the retry command.
+      const failed = [];
+      for (const r of failuresOf(runs, d.branch, d.buildid)) {
+        let cause = '';
+        try { cause = (await io.cause?.(r.id)) ?? ''; } catch (e) { log(`warning: the cause of run ${r.id} could not be read (${String(e.message).split('\n')[0]})`); }
+        failed.push({ ...r, cause });
+      }
+      io.raiseAlert({ title: alertTitle(d.branch, d.buildid), body: alertBody({ owner, branch: d.branch, buildid: d.buildid, pin, failed, repo }) });
+    }
   }
   return decisions;
 }
@@ -191,6 +206,9 @@ export function realIo({ repo, owner, pollScript, plannerRepo = PLANNER_REPO, ru
     runs: () => jsonLines(gh(['api', `repos/${repo}/actions/workflows/sr-data-extract.yml/runs?per_page=100`, '--jq',
       '.workflow_runs[] | {id, title: .display_title, status, conclusion, event, updatedAt: .updated_at, url: .html_url}'])),
     cancel: (id) => gh(['run', 'cancel', String(id), '-R', repo]),
+    // The failed job and step of one run with the first error line; '' when nothing could be read.
+    cause: async (id) => (await collectCauses({ repo, run: id, tries: 2, wait: 5000, call: (a) => { try { return gh(a); } catch { return null; } } }))
+      .map((j) => `${j.name}: ${causeText(j) || 'no cause read'}`).join('; '),
     // One read of the newest runs, filtered by status here: a run that moves from queued to going between
     // reads cannot slip past, as it could when each status was asked for on its own. A read error throws.
     groupBusy: () => groupBusyIn(jsonLines(gh(['api', `repos/${repo}/actions/runs?per_page=100`, '--jq',
