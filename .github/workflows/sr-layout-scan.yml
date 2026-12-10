@@ -226,7 +226,7 @@ jobs:
           $code = $LASTEXITCODE
           $ErrorActionPreference = 'Stop'
           # 1 is "some key did not resolve", a result; more is a failed scan.
-          if ($code -gt 1) { throw "sr-aobscan --layout failed (exit $code)" }
+          if ($code -notin 0, 1) { throw "sr-aobscan --layout failed (exit $code)" }
           "sr-aobscan exit code: $code"
           # The scanner's 1 is a result: the runner would otherwise end this step with it.
           exit 0
