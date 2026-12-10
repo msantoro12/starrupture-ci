@@ -105,7 +105,7 @@ export function renderSummary({ buildid, cl, counts }) {
     `build ${buildid}, CL-${cl}: ${counts.keys} keys, ${counts.resolved} resolved, ${counts.unresolved} unresolved`,
   ];
   if (counts.failing.length) {
-    lines.push('', '| key | result |', '| --- | --- |', ...counts.failing.slice(0, MAX_KEYS).map((f) => `| \`${f.key}\` | ${f.result} |`));
+    lines.push('', '| key | result |', '| --- | --- |', ...counts.failing.map((f) => `| \`${f.key}\` | ${f.result} |`));
   }
   return `${lines.join('\n')}\n`;
 }

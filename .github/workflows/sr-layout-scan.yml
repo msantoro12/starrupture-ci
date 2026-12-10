@@ -23,7 +23,7 @@ name: SR layout scan
 #     kept 14 days: layout-target.json (the report) and keys.txt (the checked key list).
 #
 # HOW
-#   The scanner is built from the released loader's tools/AobScan (job scanner, no secret). The job
+#   The scanner is built from the released loader's (v1.28.0) tools/AobScan (job scanner, no secret). The job
 #   scan installs the public build with Valve's steamcmd, through the same scripts the client check,
 #   the rig and the symbol lookup use (ci/client-rig-launch.ps1 -Phase Install, ci/steam-cleanup.ps1),
 #   removes the login right after, and only then runs the scanner on the exe.
@@ -58,6 +58,10 @@ on:
 
 permissions: {}
 
+env:
+  LOADER_REPO: StarRupture-ModLoader/StarRupture-ModLoader
+  LOADER_SHA: 62a4e78932cc5de729ca11cddceb95d18683800d
+
 jobs:
   scanner:
     name: Build the scanner
@@ -68,12 +72,14 @@ jobs:
     outputs:
       scanner_sha256: ${{ steps.hash.outputs.sha256 }}
     steps:
-      # The loader's own repository and its main: the released line the client check scans with.
+      # The loader's own repository at its released commit (the v1.28.0 tag, the one the private check
+      # builds): the scanner runs in the job that holds the Steam login secrets for the leak gate, so
+      # it is never built from a moving ref. Move it with the private check's pin.
       - name: Check out the loader (with its pinned Game SDK)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: StarRupture-ModLoader/StarRupture-ModLoader
-          ref: main
+          repository: ${{ env.LOADER_REPO }}
+          ref: ${{ env.LOADER_SHA }}
           path: loader
           submodules: recursive
           persist-credentials: false
@@ -113,7 +119,7 @@ jobs:
     name: Scan the layouts
     needs: scanner
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     environment: steam-client
     permissions:
       contents: read
@@ -222,6 +228,8 @@ jobs:
           # 1 is "some key did not resolve", a result; more is a failed scan.
           if ($code -gt 1) { throw "sr-aobscan --layout failed (exit $code)" }
           "sr-aobscan exit code: $code"
+          # The scanner's 1 is a result: the runner would otherwise end this step with it.
+          exit 0
 
       # The only step after the install that is given the login, and it only reads files.
       - name: Leak gate
@@ -244,7 +252,7 @@ jobs:
         run: node ci/layout-scan.mjs summary
 
       - name: Upload the result
-        if: steps.scan.outcome == 'success' && steps.leak.outcome == 'success'
+        if: always() && steps.scan.outcome == 'success' && steps.leak.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.build.outputs.artifact_name }}

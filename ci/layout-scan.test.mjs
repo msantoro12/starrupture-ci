@@ -222,7 +222,7 @@ test('workflow: the Steam session is the rig\'s: environment steam-client, concu
   assert.match(scan, /\n {4}environment: steam-client\n/);
   assert.match(scan, /\n {4}concurrency:\n {6}group: sr-client-rig\n {6}cancel-in-progress: false\n {6}queue: max\n/);
   assert.match(scan, /\n {4}runs-on: windows-latest\n/);
-  assert.match(scan, /\n {4}timeout-minutes: 60\n/);
+  assert.match(scan, /\n {4}timeout-minutes: 90\n/);
   assert.ok(!/concurrency:|environment:|secrets\./.test(jobText('scanner')), 'the scanner job holds no group, environment or secret');
   assert.ok(!/\nconcurrency:/.test(wf), 'no workflow-level group');
 });
@@ -287,14 +287,16 @@ test('workflow: the scanner is the one the scanner job hashed; the report goes t
   assert.match(step('Read the layouts'), /ne \$env:SCANNER_SHA256\) \{ throw/);
   assert.match(step('Get the scanner'), /name: sr-aobscan-client-layout-scan\n {10}path: scanner/);
   assert.match(jobText('scanner'), /\/p:Configuration="Client Release"/);
-  assert.match(jobText('scanner'), /repository: StarRupture-ModLoader\/StarRupture-ModLoader\n {10}ref: main\n/, 'the released loader only, a fixed ref');
+  assert.match(jobText('scanner'), /repository: \$\{\{ env\.LOADER_REPO \}\}\n {10}ref: \$\{\{ env\.LOADER_SHA \}\}\n/, 'the released loader only, by commit');
+  assert.match(wf, /\nenv:\n {2}LOADER_REPO: StarRupture-ModLoader\/StarRupture-ModLoader\n {2}LOADER_SHA: [0-9a-f]{40}\n/);
+  assert.match(step('Read the layouts'), /exit code: \$code"\n {10}# [^\n]*\n {10}exit 0\n?$/, 'the scanner\'s exit 1 is a result, not the step\'s exit code');
 });
 
 test('workflow: the leak gate checks the output folder before it is summarised and uploaded; the Steam folder is removed last, on any outcome', () => {
   assert.match(step('Leak gate'), /leak-gate\.ps1 -Path out -Strict/);
   assert.match(step('Leak gate'), /\n {8}if: always\(\) && steps\.scan\.outcome != 'skipped'\n/);
   const gated = /\n {8}if: steps\.scan\.outcome == 'success' && steps\.leak\.outcome == 'success'\n/;
-  assert.match(step('Upload the result'), gated);
+  assert.match(step('Upload the result'), /\n {8}if: always\(\) && steps\.scan\.outcome == 'success' && steps\.leak\.outcome == 'success'\n/);
   assert.match(step('Write the summary'), gated);
   assert.match(step('Upload the result'), /name: \$\{\{ steps\.build\.outputs\.artifact_name \}\}\n {10}path: out\n/);
   assert.ok(indexOfStep('Leak gate') < indexOfStep('Write the summary'));
