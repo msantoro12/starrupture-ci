@@ -95,3 +95,5 @@ APlayerController::bHidePawnInCinematicMode
 APlayerController::bPlayerIsWaiting
 ULocalPlayer::Origin
 ULocalPlayer::Size
+# Not a reflected property: one bit of FUObjectItem::Flags. The scanner reads its byte and mask from the PDB (loader tools/AobScan).
+FUObjectItem::Unreachable
