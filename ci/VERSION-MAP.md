@@ -425,7 +425,8 @@ fetches whatever signed server file is published, but it serves a row to the run
 is for that exe's build number, or when it has a pattern (`memory_scanner/version_map.cpp:962-1056`,
 `LookUp`). Rule 1 leaves no pattern and no other build's line, so the built-in CL-127004 rows and the file's
 rows never meet. The gate does not ask for every key of the built-in table: a new build can lack a few
-(the pipeline makes no row for `FHttpServerRequest::Verb` or `FTransform::Translation`), and v1.27.0 treats a
+(the pipeline makes no row for `FHttpServerRequest::Verb`, and one for `FTransform::Translation` only when the
+scanner sized it from reflection), and v1.27.0 treats a
 key with no row as before. What does change is the server: with no file for its build a v1.27.0 server starts
 with its plugins off, and with a file that holds the required rows they run.
 
@@ -441,8 +442,7 @@ The loader at commit `5fb474c8` does not use another build's rows on a server: `
 (`:1365`, `:1383`). The code at `:1063-1075` is the client's fallback and does nothing on a server.
 
 **A rebuilt 127004 exe.** Rule 3 needs every v1.27.0 field row. The pipeline does not produce
-`FHttpServerRequest::Verb` or `FTransform::Translation`, so a pipeline file for a rebuilt 127004 exe is
-refused. The pipeline adds no rows of its own to get past this.
+`FHttpServerRequest::Verb`, so a pipeline file for a rebuilt 127004 exe is refused. The pipeline adds no rows of its own to get past this.
 
 **The built-in table.** `ci/data/loader-server-table/v1.27.0/version_map.server.h` is a copy of
 `StarRupture-ModLoader-Core/hooks/game/version_map.server.h` at the tag `v1.27.0`, the released loader
