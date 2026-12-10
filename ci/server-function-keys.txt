@@ -58,6 +58,8 @@ function FWeakObjectPtr::operator=(FObjectPtr)
 function TSharedFragmentsContainer<FConstSharedStruct>::FindOrAdd
 function UE::StructUtils::GetStructInstanceCrc32
 function UMassActorSubsystem::GetEntityHandleFromActor
+function UStruct::InitializeStruct
+function UStruct::DestroyStruct
 #
 # Globals
 function GWorld
