@@ -1,0 +1,4 @@
+jobs:
+  a:
+    steps:
+      - run: gh release create v1 --target "$GITHUB_SHA"
