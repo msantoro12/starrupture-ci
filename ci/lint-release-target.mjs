@@ -12,7 +12,8 @@
 // `'release', 'create'` (spawn, execFile and the like), whose array text must hold `'--target'`. A
 // `*.test.mjs` file is skipped, because it holds fixture text. An array that spreads its flags from a
 // variable has no literal `--target` and is reported.
-// Out of scope: `gh.exe release create`, `gh api .../releases` and an action-gh-release `uses:` are not read.
+// Out of scope: `gh.exe release create`, `gh api .../releases`, an action-gh-release `uses:` and a string
+// command in a script, such as `execSync('gh release create ...')`, are not read.
 
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { extname, join } from 'node:path';
