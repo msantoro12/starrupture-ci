@@ -1,0 +1,60 @@
+name: SR run watchdog
+
+# Force-cancels a pipeline run that has been going far longer than its workflow can (a hung run holds its concurrency
+# group and every run behind it), and raises one alert issue per run. A job and step timeout did not end a layout
+# refresh that hung for about 1.5 hours; only a force cancel did. The limits are in ci/run-watchdog-limits.json
+# (workflow file -> minutes), the rules in ci/run-watchdog.mjs: only in-progress runs of the listed workflows, never
+# this workflow, and a run with a started publish or sign job is alerted and not cancelled.
+#
+# It reads runs and jobs, cancels runs and opens issues, and does nothing else: no checkout of any other ref than main,
+# no secret, no environment. Run it by hand with dry_run on to list what it would do.
+#
+# Schedule: minutes 27 and 57, away from the watcher (7, 37), the planner (23, 53), the layout refresh (04:47), the
+# mod index (11, 41) and the feed watchdog (17).
+
+on:
+  schedule:
+    - cron: '27,57 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only list the runs that are past their limit; cancel nothing and raise no alert'
+        type: boolean
+        default: true
+
+permissions: {}
+
+# One sweep at a time. A newer waiting sweep replaces an older one, which is what a sweep wants.
+concurrency:
+  group: sr-run-watchdog
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: sweep
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write   # cancel a run
+      issues: write    # the alert issue and its label
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWNER: msantoro12
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true && '--dry-run' || '' }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          sparse-checkout: ci
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: lts/*
+
+      - name: Cancel the runs that are past their limit
+        run: node ci/run-watchdog.mjs --repo "$GH_REPO" --owner "$OWNER" --self-run "$GITHUB_RUN_ID" $DRY_RUN

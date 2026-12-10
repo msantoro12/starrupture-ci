@@ -1,0 +1,15 @@
+{
+  "sr-watch.yml": 480,
+  "sr-client-check.yml": 420,
+  "sr-layout-refresh.yml": 75,
+  "sr-client-rig.yml": 180,
+  "sr-data-extract.yml": 240,
+  "sr-server-check.yml": 180,
+  "sr-layout-scan.yml": 240,
+  "sr-symbol-lookup.yml": 200,
+  "sr-private-check.yml": 240,
+  "sr-build-all.yml": 150,
+  "sr-mod-index.yml": 45,
+  "sr-mod-index-auto.yml": 45,
+  "sr-plugin-catalog.yml": 45
+}
