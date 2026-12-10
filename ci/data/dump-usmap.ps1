@@ -231,6 +231,7 @@ Copy-Item -LiteralPath $u.FullName -Destination (Join-Path $dest $u.Name) -Force
 
 # The SDK headers beside the usmap, kept for a later job. Last, so a failure here still leaves the
 # usmap copied; the workflow's SDK step then fails the run with the reason.
-$exe = Join-Path $Bin 'StarRuptureGameSteam-Win64-Shipping.exe'
-$cl = if (Test-Path -LiteralPath $exe) { ConvertTo-Cl ([string](Get-Item -LiteralPath $exe).VersionInfo.ProductVersion) } else { '' }
+# The client exe, else the dedicated server's.
+$exe = @('StarRuptureGameSteam-Win64-Shipping.exe', 'StarRuptureServerEOS-Win64-Shipping.exe') | ForEach-Object { Join-Path $Bin $_ } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$cl = if ($exe) { ConvertTo-Cl ([string](Get-Item -LiteralPath $exe).VersionInfo.ProductVersion) } else { '' }
 Copy-CppSdk $dump (Join-Path $OutDir 'sdk') $cl

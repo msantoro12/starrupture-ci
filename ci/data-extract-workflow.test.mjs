@@ -428,6 +428,7 @@ const dumpScript = read('ci', 'data', 'dump-usmap.ps1');
 test('the payload copies the CppSDK and build_cl.txt while the game is up, before the login is removed', () => {
   assert.match(dumpScript, /Copy-CppSdk \$dump \(Join-Path \$OutDir 'sdk'\) \$cl/);
   assert.match(dumpScript, /VersionInfo\.ProductVersion/);
+  assert.ok(dumpScript.includes("'StarRuptureGameSteam-Win64-Shipping.exe', 'StarRuptureServerEOS-Win64-Shipping.exe'"), 'the CL is read from the client exe, else the server exe');
   assert.ok(dumpScript.includes("'CL-(\\d+)$'"), 'the CL is the number the ProductVersion ends in');
   assert.match(dumpScript, /'build_cl\.txt'/);
   // The usmap is copied first, so a failed SDK copy still leaves it.
