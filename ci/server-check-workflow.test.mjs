@@ -61,15 +61,21 @@ test('triggers: workflow_call and workflow_dispatch, each with buildid and rehea
 // already-released hold and nothing else; the checks that keep every published line stay as they are.
 test('supersede: a dispatch-only input, refused when malformed or with a rehearsal, passed to both identity checks and into the decision', () => {
   const flag = "SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.supersede || '' }}";
-  assert.equal((wf.match(/inputs\.supersede/g) ?? []).length, 5, 'the guarded value in three jobs, the raw input once, the step condition once');
+  const guard = "contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch'";
+  // In a called workflow the github context is the caller's and inputs.supersede can show the caller's own dispatch input (the
+  // client's supersede, never a server one): no read of it may stand outside the guard, or the server leg inside sr-watch sees it.
+  assert.equal((wf.match(/inputs\.supersede/g) ?? []).length, 4, 'the guarded value in three jobs and the guarded step condition; no other read');
+  assert.equal((wf.match(/&& inputs\.supersede/g) ?? []).length, 4, 'every read follows the dispatch guard');
+  assert.equal(wf.split(`${guard} && inputs.supersede`).length - 1, 4, 'the guard is the whole of the dispatch of this workflow itself, in front of every read');
   for (const j of [map, publish]) assert.ok(j.includes(`      ${flag}\n`), 'read only from a dispatch of this workflow itself, empty from sr-watch');
   assert.equal(wf.split(flag).length - 1, 3, 'the same guarded value in the scanner (refusal), map and publish jobs');
   const caller = section(watch, '    uses: ./.github/workflows/sr-server-check.yml\n', '    secrets:');
   assert.ok(caller.includes('buildid:') && !/supersede/.test(caller), 'sr-watch passes no supersede to the server check');
   // Refused before anything is built.
   const refuse = stepOf(job(wf, 'server-scanner'), 'Refuse a supersede that is not one');
-  assert.ok(refuse.includes("if: ${{ inputs.supersede != '' }}") && refuse.includes('shell: pwsh') && refuse.includes('exit 2'));
-  assert.ok(refuse.includes("$env:SUPERSEDE -ne $env:INPUT_SUPERSEDE") && refuse.includes("$env:REHEARSAL -eq 'true'") && refuse.includes("-cnotmatch '^[1-9][0-9]{0,15}\\z'"), 'a value that was dropped, a rehearsal or a non-seq');
+  // The step runs only for a hand dispatch of this workflow: from sr-watch (a client supersede on its dispatch) it is skipped.
+  assert.ok(refuse.includes(`if: \${{ ${guard} && inputs.supersede != '' }}`) && refuse.includes('shell: pwsh') && refuse.includes('exit 2'), 'the refusal runs only for a dispatch of this workflow');
+  assert.ok(!refuse.includes('INPUT_SUPERSEDE') && refuse.includes("$env:REHEARSAL -eq 'true'") && refuse.includes("-cnotmatch '^[1-9][0-9]{0,15}\\z'"), 'a rehearsal or a non-seq is refused');
   assert.ok(job(wf, 'server-scanner').indexOf('Refuse a supersede') < job(wf, 'server-scanner').indexOf('Check out the scan gate'), 'before the scanner is built');
   // Both identity calls take it; the identity check runs only outside a rehearsal, so a supersede never skips it.
   for (const [text, name] of [[map, 'Check the version identity of the new server file'], [publish, 'Check the seq and the server file before signing']]) {

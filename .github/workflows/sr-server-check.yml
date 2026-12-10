@@ -119,17 +119,18 @@ jobs:
       scanner_sha256: ${{ steps.hash.outputs.sha256 }}
       server_scanner_sha256: ${{ steps.hash.outputs.server_sha256 }}
     steps:
-      # A supersede that is not one stops here, before the scanner is built: the value read by the later jobs is empty for a call
-      # from sr-watch (the input is not a workflow_call input), so a value that differs from the raw input is refused too.
+      # A supersede that is not one stops here, before the scanner is built. Only a hand dispatch of this workflow itself is looked at:
+      # in a call from sr-watch the github context is the caller's (github.workflow_ref is sr-watch.yml) and the supersede input can show
+      # the caller's own dispatch input, which is the client's supersede and never a server one, so a call is skipped here and the
+      # later jobs read it as empty.
       - name: Refuse a supersede that is not one
-        if: ${{ inputs.supersede != '' }}
+        if: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.supersede != '' }}
         shell: pwsh
         env:
           SUPERSEDE: ${{ contains(github.workflow_ref, '/.github/workflows/sr-server-check.yml@') && github.event_name == 'workflow_dispatch' && inputs.supersede || '' }}
-          INPUT_SUPERSEDE: ${{ inputs.supersede }}
           REHEARSAL: ${{ inputs.rehearsal == true }}
         run: |
-          if ($env:SUPERSEDE -ne $env:INPUT_SUPERSEDE -or $env:REHEARSAL -eq 'true' -or $env:SUPERSEDE -cnotmatch '^[1-9][0-9]{0,15}\z') {
+          if ($env:REHEARSAL -eq 'true' -or $env:SUPERSEDE -cnotmatch '^[1-9][0-9]{0,15}\z') {
             Write-Output '::error::a supersede needs a hand dispatch of this workflow, no rehearsal, and the seq of the server file that is live now (digits)'
             exit 2
           }
