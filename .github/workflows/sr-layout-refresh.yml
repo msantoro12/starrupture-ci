@@ -13,7 +13,7 @@ name: SR layout refresh
 # workflow's own run and nowhere else.
 #
 # It never signs in to Steam at the same time as the update path: every job that signs in is in the
-# concurrency group sr-client-rig with queue: max. This workflow also runs in the watcher's concurrency
+# concurrency group sr-client-rig with queue: max. This workflow runs in a concurrency
 # group of its own (sr-layout-refresh), with cancel-in-progress off and queue: max, and not in the watcher's group
 # (sr-watch): a refresh that hangs or waits for Steam must never hold up the poll. A watcher run that starts during a
 # refresh goes on; its Steam jobs wait in sr-client-rig like any other. A stale waiting poll cannot hold up a refresh

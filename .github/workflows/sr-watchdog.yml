@@ -1,10 +1,11 @@
 name: SR run watchdog
 
-# Force-cancels a pipeline run that has been going far longer than its workflow can (a hung run holds its concurrency
-# group and every run behind it), and raises one alert issue per run. A job and step timeout did not end a layout
+# Force-cancels a pipeline run that has a job in progress far longer than its workflow's jobs can (a hung run holds its
+# concurrency group and every run behind it), and raises one alert issue per run. A job and step timeout did not end a layout
 # refresh that hung for about 1.5 hours; only a force cancel did. The limits are in ci/run-watchdog-limits.json
-# (workflow file -> minutes), the rules in ci/run-watchdog.mjs: only in-progress runs of the listed workflows, never
-# this workflow, and a run with a started publish or sign job is alerted and not cancelled.
+# (workflow file -> minutes one job may run), the rules in ci/run-watchdog.mjs: only in-progress runs of the listed
+# workflows, never this workflow, waiting time never counts, and a run with a started publish, sign, store, push or
+# delete job is alerted and not cancelled.
 #
 # It reads runs and jobs, cancels runs and opens issues, and does nothing else: no checkout of any other ref than main,
 # no secret, no environment. Run it by hand with dry_run on to list what it would do.

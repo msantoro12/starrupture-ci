@@ -77,8 +77,8 @@ on:
 
 # One run at a time (sr-layout-refresh.yml has its own group, so a refresh never holds up a poll). queue: max keeps
 # every waiting run, in the order it started waiting, so a hand-started run is not replaced by the next poll or by a
-# later hand run. Without it a group holds one waiting run and a newer one cancels it. Every workflow in this group
-# has to say it. Waiting scheduled polls do not repeat each other: see the poll job's first step.
+# later hand run. Without it a group holds one waiting run and a newer one cancels it. Every workflow that shares this
+# group has to say it. Waiting scheduled polls do not repeat each other: see the poll job's first step.
 concurrency:
   group: sr-watch
   cancel-in-progress: false

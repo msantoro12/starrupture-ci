@@ -491,11 +491,11 @@ test('the alert body names the runs, the owner and the hand start', () => {
 
 const steamRun = (over = {}) => ({ status: 'in_progress', event: 'workflow_dispatch', path: '.github/workflows/sr-client-check.yml', ...over });
 
-test('groupBusyIn: a Steam run in any of the five states makes the group busy; the rest does not', () => {
+test('groupBusyIn: a Steam run (the layout refresh too) in any of the five states makes the group busy; the rest does not', () => {
   for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested']) {
     assert.equal(groupBusyIn([steamRun({ status })]), true, status);
   }
-  for (const path of ['.github/workflows/sr-client-rig.yml', '.github/workflows/sr-data-extract.yml', '.github/workflows/sr-symbol-lookup.yml', '.github/workflows/sr-layout-scan.yml', '.github/workflows/sr-private-check.yml', '.github/workflows/sr-client-check.yml@refs/heads/main']) assert.equal(groupBusyIn([steamRun({ path })]), true, path);
+  for (const path of ['.github/workflows/sr-client-rig.yml', '.github/workflows/sr-data-extract.yml', '.github/workflows/sr-symbol-lookup.yml', '.github/workflows/sr-layout-scan.yml', '.github/workflows/sr-private-check.yml', '.github/workflows/sr-layout-refresh.yml', '.github/workflows/sr-client-check.yml@refs/heads/main']) assert.equal(groupBusyIn([steamRun({ path })]), true, path);
   assert.equal(groupBusyIn([]), false);
   assert.equal(groupBusyIn([steamRun({ status: 'completed' })]), false, 'a finished run');
   assert.equal(groupBusyIn([steamRun({ event: 'pull_request' })]), false, 'a pull-request run');

@@ -10,18 +10,21 @@
 // A run qualifies when all of these hold:
 //   - it is in_progress (a queued, waiting or pending run is a victim of a hung run, not the cause; a run that waits
 //     for an environment approval is waiting for a person);
-//   - its workflow file is in ci/run-watchdog-limits.json (workflow file -> the most minutes a run of it may go,
-//     counted from the run's start). A workflow that is not listed is never touched, this one included;
-//   - it is older than that limit;
+//   - its workflow file is in ci/run-watchdog-limits.json (workflow file -> the most minutes ONE JOB of a run of it
+//     may be in progress). A workflow that is not listed is never touched, this one included;
+//   - one of its jobs has been in_progress for longer than that limit. Time a run or a job spends waiting for a
+//     runner or a concurrency group is not counted: only a job that is running counts, so a healthy run that queues
+//     behind another is never cancelled for waiting;
 //   - it is not this run.
-// A qualifying run whose jobs include a publish or sign job that has started is NOT cancelled: a cancel in the middle of
-// a publish could leave the feed half written. It is alerted only, once. A run whose jobs cannot be read is treated the
-// same way. Every other qualifying run gets the force cancel (POST .../force-cancel, then the normal cancel if that is
-// refused), and an alert whose title names the workflow, the run and what was done.
+// A qualifying run whose jobs include a job that writes (publish, sign, store, push, delete) that has started is NOT
+// cancelled: a cancel in the middle of a write could leave the feed, the stored layout or a branch half written. It is
+// alerted only, once. A run whose jobs cannot be read is alerted only, under its own title. Every other qualifying run
+// gets the force cancel (POST .../force-cancel, then the normal cancel if that is refused), and an alert whose title
+// names the workflow, the run and what was done. A force cancel skips `always()` cleanup steps.
 //
 // One alert per run: an issue with that title (open or closed) that carries the run's marker is not raised again.
 // --dry-run lists what would happen and changes nothing.
-// Exit codes: 0 done; 1 the run list could not be read or a cancel failed; 2 usage error.
+// Exit codes: 0 done; 1 the run list could not be read, a cancel failed or an alert could not be raised; 2 usage error.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
@@ -32,14 +35,17 @@ import { alreadyRaised, raise } from './pipeline-alert.mjs';
 
 export const SELF_WORKFLOW = 'sr-watchdog.yml';
 
-// A job that publishes or signs. The names in this repository: "publish the feed", "server-publish", "mod-index-publish",
-// "catalog-publish", and the sign job of vmap-sign.yml. A called job is listed as "<caller job> / <job>".
-export const PUBLISH_JOB = /publish|sign/i;
+// A job that writes something a cancel could leave half done. The names in this repository: "publish the feed",
+// "server-publish", "mod-index-publish", "catalog-publish", the sign job of vmap-sign.yml, "store the public layout"
+// (a release upload that replaces the file), "push the map rows to the loader fork", "delete the feed-path loader" and
+// "delete the rehearsal loader branch". A called job is listed as "<caller job> / <job>".
+export const PUBLISH_JOB = /publish|sign|store|push|delete/i;
 
 // The workflow file of a run: the last part of its path, without the "@ref" a called run can carry.
 export const workflowFile = (path) => String(path ?? '').split('@')[0].split('/').pop();
 
-// Minutes since the run started (the start of the first attempt's latest run, else its creation).
+// Minutes since the run started (the start of its latest attempt, else its creation). This only picks the runs worth
+// reading jobs for: a job cannot be older than its run.
 export function ageMinutes(run, now) {
   const start = Date.parse(run?.run_started_at ?? run?.created_at ?? '');
   return Number.isFinite(start) ? Math.floor((now - start) / 60000) : 0;
@@ -47,6 +53,11 @@ export function ageMinutes(run, now) {
 
 // True when a job has really begun: it is not queued, waiting for an approval, pending or skipped.
 export const jobStarted = (job) => Boolean(job?.started_at) && !['queued', 'waiting', 'pending', 'requested'].includes(job.status) && job.conclusion !== 'skipped';
+
+// Minutes the longest-running in-progress job has been going; 0 when no job is in progress.
+export const runningMinutes = (jobs, now) => Math.max(0, ...(Array.isArray(jobs) ? jobs : [])
+  .filter((j) => j?.status === 'in_progress' && Date.parse(j.started_at ?? '') > 0)
+  .map((j) => Math.floor((now - Date.parse(j.started_at)) / 60000)));
 
 export const holdsPublish = (jobs) => (Array.isArray(jobs) ? jobs : []).some((j) => PUBLISH_JOB.test(String(j?.name ?? '')) && jobStarted(j));
 
@@ -62,7 +73,12 @@ export function qualifying({ runs, limits, now, selfRunId = '' }) {
 }
 
 export const alertTitle = ({ name, id, limit, action }) => {
-  const what = { cancelled: 'was force-cancelled', held: 'is not cancelled: a publish job has started', failed: 'could not be cancelled' }[action];
+  const what = {
+    cancelled: 'was force-cancelled',
+    held: 'is not cancelled: a publish job has started',
+    unreadable: 'is not cancelled: its jobs could not be read',
+    failed: 'could not be cancelled',
+  }[action];
   return `SR run watchdog: ${name} run ${id} ran past ${limit} min and ${what}`;
 };
 
@@ -72,27 +88,33 @@ export function alertBody({ owner, repo, q, action, error }) {
   const { run, file, age, limit } = q;
   const did = {
     cancelled: 'The watchdog force-cancelled it, so its concurrency group and the runs waiting behind it are free.',
-    held: 'It was NOT cancelled: one of its publish or sign jobs has started, and a cancel in the middle of a publish could leave a signed file half written. Check the run by hand and cancel it only if the publish is stuck.',
+    held: 'It was NOT cancelled: one of its jobs that writes (publish, sign, store, push or delete) has started, and a cancel in the middle of a write could leave a signed file, the stored layout or a branch half written. Check the run by hand and cancel it only if that job is stuck.',
+    unreadable: `It was NOT cancelled: the watchdog could not read its jobs (${error || 'no reason given'}), so it cannot tell whether a publish has started. Check the run by hand.`,
     failed: `Neither the force cancel nor the normal cancel was accepted (${error || 'no reason given'}). Cancel it by hand: \`gh api -X POST repos/${repo}/actions/runs/${run.id}/force-cancel\`.`,
   }[action];
   return [marker(run.id),
-    `@${owner} [${run.name ?? file} run ${run.id}](${run.html_url}) of \`${file}\` has been running for ${age} minutes. A run of this workflow is allowed ${limit} minutes (ci/run-watchdog-limits.json).`,
+    `@${owner} [${run.name ?? file} run ${run.id}](${run.html_url}) of \`${file}\` has had a job in progress for ${age} minutes. A job of this workflow is allowed ${limit} minutes (ci/run-watchdog-limits.json).`,
     '', did].join('\n') + '\n';
 }
 
 // One sweep. `io` carries every outside effect: runs(), jobs(id), cancel(id) (throws when refused), alerted({title, marker}), raise({title, body}).
-// Returns the list of { id, file, age, limit, action } it decided on.
+// Returns the list of { id, file, age, limit, action } it decided on; `age` is the minutes the longest-running job has been in
+// progress. A run that qualified by its start time but has no job past the limit is left out.
 export async function sweep({ io, limits, owner, now = Date.now(), selfRunId = '', dryRun = false, log = console.log }) {
   const out = [];
-  for (const q of qualifying({ runs: io.runs(), limits, now, selfRunId })) {
-    const { run, file, age, limit } = q;
+  for (const cand of qualifying({ runs: io.runs(), limits, now, selfRunId })) {
+    const { run, file, limit } = cand;
     let action;
     let error = '';
     let jobs = null;
     try { jobs = io.jobs(run.id); } catch (e) { error = String(e.message).split('\n')[0]; }
-    if (jobs === null || holdsPublish(jobs)) action = 'held';
+    const age = jobs === null ? cand.age : runningMinutes(jobs, now);
+    if (jobs !== null && age <= limit) { log(`${file} run ${run.id}: no job in progress for more than ${limit} min (longest ${age}), left alone`); continue; }
+    const q = { ...cand, age };
+    if (jobs === null) action = 'unreadable';
+    else if (holdsPublish(jobs)) action = 'held';
     else action = 'cancel';
-    log(`${file} run ${run.id}: ${age} min, limit ${limit}: ${action === 'held' ? (jobs === null ? `jobs not readable (${error}), alert only` : 'a publish job has started, alert only') : 'force cancel'}`);
+    log(`${file} run ${run.id}: ${age} min, limit ${limit}: ${{ unreadable: `jobs not readable (${error}), alert only`, held: 'a job that writes has started, alert only', cancel: 'force cancel' }[action]}`);
     if (dryRun) { out.push({ id: run.id, file, age, limit, action: action === 'cancel' ? 'would-cancel' : 'would-alert' }); continue; }
     if (action === 'cancel') {
       try { io.cancel(run.id); action = 'cancelled'; } catch (e) { action = 'failed'; error = String(e.message).split('\n')[0]; }
@@ -100,10 +122,11 @@ export async function sweep({ io, limits, owner, now = Date.now(), selfRunId = '
     const title = alertTitle({ name: run.name ?? file, id: run.id, limit, action });
     const mark = marker(run.id);
     let raised = false;
+    let alertFailed = false;
     try {
       if (!io.alerted({ title, marker: mark })) { io.raise({ title, body: alertBody({ owner, repo: io.repo, q, action, error }) }); raised = true; }
-    } catch (e) { log(`warning: the alert for run ${run.id} could not be raised (${String(e.message).split('\n')[0]})`); }
-    out.push({ id: run.id, file, age, limit, action, raised });
+    } catch (e) { alertFailed = true; log(`::error title=Run watchdog::the alert for run ${run.id} (${action}) could not be raised: ${String(e.message).split('\n')[0]}`); }
+    out.push({ id: run.id, file, age, limit, action, raised, alertFailed });
   }
   if (!out.length) log('no run is past its limit');
   return out;
@@ -159,7 +182,7 @@ if (isMain(import.meta.url)) {
   try {
     const limits = loadLimits(a.limits ?? 'ci/run-watchdog-limits.json');
     const done = await sweep({ io: realIo({ repo: a.repo, owner: a.owner }), limits, owner: a.owner, selfRunId: a['self-run'] ?? '', dryRun: a.dryRun });
-    if (done.some((d) => d.action === 'failed')) process.exitCode = 1;
+    if (done.some((d) => d.action === 'failed' || d.alertFailed)) process.exitCode = 1;
   } catch (e) {
     const why = String(e.stderr || e.message).trim().split('\n')[0];
     console.error(`run-watchdog: ${why}`);
