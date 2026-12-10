@@ -436,11 +436,11 @@ The release history (`vmap-history.json`) is keyed by version identity, so a CL 
 
 ## Workflow lint tests
 
-Three tests keep the workflows and the rig honest. Each names the file and line it fails on, and each keeps its exceptions in a commented list in the test.
+Three tests keep the workflows and the rig honest. Each keeps its exceptions in a commented list in the test.
 
-- `ci/lint-release-target.test.mjs`: no `gh release create` in a workflow or publish script without `--target` (the tag would be cut at the default branch head, not at the built commit). The data-only feed and layout releases are listed as exceptions. The check is also a command, `node ci/lint-release-target.mjs <folder> [--ext .yml,.sh]`, which prints `file:line` for every offender and works on any folder of workflow files.
-- `ci/workflow-limits.test.mjs`: every job has `timeout-minutes` (callers of reusable workflows are listed), every `concurrency` group is a row of a table in the test with the workflow files that use it, and a group whose jobs publish has `queue: max` or a written reason. A new or renamed group fails until the table is updated.
-- `ci/rig-pinned-lines.test.mjs`: the log wording `ci/verdict.ps1` and `ci/client-rig-launch.ps1` match is listed in `ci/rig-pinned-lines.txt` (script, regex, who writes the line). A read that is not listed, or a listed pattern no script reads, fails. When the loader rewords a line, change the list and the script together.
+- `ci/lint-release-target.test.mjs`: no `gh release create` in a workflow, composite action, or `.sh` or `.ps1` script without `--target` (the tag would be cut at the default branch head, not at the built commit). The data-only feed and layout releases are listed as exceptions. The check is also a command, `node ci/lint-release-target.mjs <folder> [--ext .yml,.sh]`, which prints `file:line` for every offender and works on any folder of workflow files.
+- `ci/workflow-limits.test.mjs`: every job has `timeout-minutes` (callers of reusable workflows are listed), every `concurrency` group is a row of a table in the test with the workflow files that use it, a group whose jobs publish has `queue: max` or a written reason, and no group cancels a running run (`cancel-in-progress` is false). A new or renamed group fails until the table is updated.
+- `ci/rig-pinned-lines.test.mjs`: the log wording `ci/verdict.ps1` and `ci/client-rig-launch.ps1` match is listed in `ci/rig-pinned-lines.txt` (script, regex, who writes the line). A read that is not listed, or a listed pattern no script reads, fails. When the loader rewords a line, change the list and the script together. Only those two scripts are read: Steam matches inline in `sr-client-check.yml`, the `ReadyRegex` default in `boot-server.ps1` and `$knownBenign` are not pinned.
 
 ## Limits
 

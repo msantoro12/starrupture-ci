@@ -10,6 +10,11 @@ verdict.ps1	Compatibility report written	loader
 verdict.ps1	switched off|Plugin loading is off	loader
 verdict.ps1	Layout changed on this build \(.*\): no loader feature reads them	loader
 verdict.ps1	\[Map\] (\S+): feature "(.+?)" is off	loader
+verdict.ps1	\[Map\] 	loader
+verdict.ps1	: feature "	loader
+verdict.ps1	" is off: (.*?) \([^()]*\)\s*$	loader
+verdict.ps1	Plugin info - Name: 	loader
+verdict.ps1	, Version: v?(.+?), Author	loader
 verdict.ps1	Plugin '([^']+)' CRASHED 	loader
 verdict.ps1	Plugin '([^']+)' crashed during PluginInit	loader
 verdict.ps1	\[PluginGuard\] Fault .*? under plugin '([^']+)'	loader
@@ -73,6 +78,8 @@ verdict.ps1	\[AutoUpdate\].*Disabled via modloader\.ini	loader
 verdict.ps1	Plugin info - Name: $esc,	loader
 verdict.ps1	Plugin info - Name: $esc, Version: (.+?), Author	loader
 verdict.ps1	Successfully loaded plugin DLL: $esc 	loader
+verdict.ps1	: feature "(.+?)" is off	loader
+verdict.ps1	Plugin initialized: $esc$	loader
 verdict.ps1	Plugin info - Name: ([^,]+),	loader
 verdict.ps1	Successfully loaded plugin DLL: (\S+) 	loader
 verdict.ps1	InitAllLoadedPlugins: (\d+) initialized, (\d+) failed	loader
@@ -84,6 +91,13 @@ verdict.ps1	Starting auto-update check \(current version: (.+?)\)	loader
 verdict.ps1	current version: (.+?)\)	loader
 verdict.ps1	Running server build of modloader	loader
 verdict.ps1	Starting the game unmodified|mod loader disabled|Pattern preflight FAILED	loader
+verdict.ps1	\[VersionFeed\] Feed seq {SEQ} \(key k1, TEST KEY\): (\d+) rows from the feed	loader
+verdict.ps1	\[VersionFeed\] Feed seq {SEQ} \(key k2\): (\d+) rows from the feed	loader
+verdict.ps1	\[(WARN|ERROR)\s*\].*\[VersionFeed\]	loader
+verdict.ps1	loader map, CL-{CL} row	loader
+verdict.ps1	cannot be checked|is not used|refused|reflected \(no row|the game says|\[Map\] ModLoader: 	loader
+verdict.ps1	reflected \(no row for CL-{CL}\b	loader
+verdict.ps1	Plugin initialization failed: 	loader
 verdict.ps1	CRASHED	loader
 verdict.ps1	Fatal error|Unhandled Exception|Assertion failed|Critical error|EXCEPTION_ACCESS_VIOLATION|appError	game
 client-rig-launch.ps1	to Steam Public\.\.\.OK|Waiting for user info\.\.\.OK	steam

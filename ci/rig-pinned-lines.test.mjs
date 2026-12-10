@@ -7,7 +7,11 @@
 // match quietly stops finding it (PR 176: `[LayoutCheck] SDK CL` became `table CL`). So the wording is
 // one data file, and this test ties the file to the scripts both ways: a pattern a script reads that the
 // file does not list fails, and a listed pattern no script reads any more fails. A change to a read is
-// therefore always a change to the list.
+// therefore always a change to the list. The test cannot see the loader reword a line while the scripts
+// stay as they are; that drift only shows in a rig run. Steam dialog and window wording (read through window
+// lists) and the loader ERROR text of `$knownBenign` in verdict.ps1 are not matches on a literal and are not pinned.
+// Only these two scripts are read. Reads elsewhere are not pinned: the Steam output matches written inline in
+// sr-client-check.yml, the `ReadyRegex` default in boot-server.ps1, and the log-prefix strip in `Bare` (verdict.ps1).
 //
 // Data file: tab-separated lines `reader<TAB>pattern<TAB>emitter`, `#` starts a comment.
 //   reader    the script that reads it (under ci/)
@@ -29,7 +33,7 @@ const read = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 //   skip      regexes on those lines that read no log line (a file's content, a command argument): not pinned
 const READERS = {
   'verdict.ps1': {
-    logLine: /First-Match|\bRe\s*=|Re\s*=|-c?(?:not)?match|ReadyRegex/i,
+    logLine: /First-Match|Re\s*=|Regex\s*=|\bRows\w+\s*=|-c?(?:not)?match/i,
     skip: [
       '^\\d+$', // the scan exit file holds a number
       '^\\d+(\\.\\d+)*$', // validates a version argument
@@ -40,8 +44,6 @@ const READERS = {
       '^[0-9a-f]{64}$', // validates a digest
       '^[1-9][0-9]{0,8}$', // validates an argument
       '^[1-9][0-9]{0,12}$', // validates an argument
-      '{SEQ}', // fills a template placeholder
-      '{CL}', // fills a template placeholder
     ],
   },
   'client-rig-launch.ps1': {
@@ -66,6 +68,27 @@ function literalAt(s) {
   return null;
 }
 
+// Every quoted literal of `s` up to the parenthesis that closes the group it sits in.
+function literalsIn(s) {
+  const out = [];
+  let depth = 1;
+  for (let i = 0; i < s.length && depth > 0; i++) {
+    if (s[i] === "'" || s[i] === '"') {
+      const lit = literalAt(s.slice(i));
+      if (lit === null) break;
+      out.push(lit);
+      let j = i + 1;
+      while (j < s.length) {
+        if (s[j] === s[i]) { if (s[i] === "'" && s[j + 1] === "'") { j += 2; continue; } break; }
+        j += s[i] === '"' && s[j] === '`' ? 2 : 1;
+      }
+      i = j;
+    } else if (s[i] === '(') depth++;
+    else if (s[i] === ')') depth--;
+  }
+  return out;
+}
+
 // The regex literals a source line passes to a match: after -match/-notmatch/-cmatch, after First-Match $x,
 // after `Re =` / `...Re = ` / `ReadyRegex =` (also inside `if (...) { 'a' } else { 'b' }`).
 export function patternsOnLine(line) {
@@ -73,7 +96,9 @@ export function patternsOnLine(line) {
   const add = (rest) => { const lit = literalAt(rest.trimStart()); if (lit !== null) found.push(lit); };
   for (const m of line.matchAll(/-c?(?:not)?match\s+(?=['"])/gi)) add(line.slice(m.index + m[0].length));
   for (const m of line.matchAll(/First-Match\s+\S+\s+(?=['"])/g)) add(line.slice(m.index + m[0].length));
-  for (const m of line.matchAll(/(?:\bRe|\w+Re|\w+Regex)\s*=\s*(?:if\s*\([^)]*\)\s*\{\s*)?(?=['"])/g)) {
+  // A pattern built in parentheses ('a' + [regex]::Escape($x) + 'b'): every literal of the group is a piece of the wording.
+  for (const m of line.matchAll(/(?:-c?(?:not)?match|First-Match\s+\S+)\s+\(/gi)) found.push(...literalsIn(line.slice(m.index + m[0].length)));
+  for (const m of line.matchAll(/(?:\bRe|\w+Re|\w*Regex|\bRows\w+)\s*=\s*(?:if\s*\([^)]*\)\s*\{\s*)?(?=['"])/g)) {
     add(line.slice(m.index + m[0].length));
     // the else branch of `if (...) { 'a' } else { 'b' }`
     const els = /else\s*\{\s*(?=['"])/.exec(line.slice(m.index));
@@ -146,4 +171,24 @@ test('the extractor reads the quoting forms the scripts use', () => {
   assert.deepEqual(patternsOnLine("    if ($l -match 'it''s' -or $l -notmatch 'z') { }"), ["it's", 'z']);
   assert.deepEqual(patternsOnLine("    @{ Kind = 'x'; Re = \"Plugin '([^']+)' CRASHED \" },"), ["Plugin '([^']+)' CRASHED "]);
   assert.deepEqual(patternsOnLine("    $fKeyRe = if ($fLive) { 'key k2\\)' } else { 'key [^,)]+, TEST KEY\\)' }"), ['key k2\\)', 'key [^,)]+, TEST KEY\\)']);
+});
+
+// A match whose operand is a literal or a parenthesised pattern: the extractor has to find something there.
+// (A match against a $variable is covered where the variable is assigned.)
+const READS_A_LITERAL = /(?:-c?(?:not)?match|First-Matchs+S+)s+['"(]/i;
+
+// Source lines that look like a log read (by READERS.logLine) but give no pattern the extractor can take.
+export function unreadLines() {
+  const out = [];
+  for (const [reader, cfg] of Object.entries(READERS)) {
+    read(join(ci, reader)).split('\n').forEach((text, i) => {
+      if (/^\s*#/.test(text) || !cfg.logLine.test(text)) return;
+      if (patternsOnLine(text).length === 0 && READS_A_LITERAL.test(text)) out.push({ reader, line: i + 1, text: text.trim() });
+    });
+  }
+  return out;
+}
+
+test('no log read with a literal pattern escapes the extractor', () => {
+  assert.deepEqual(unreadLines().map((u) => `ci/${u.reader}:${u.line}: ${u.text}`), [], 'the extractor cannot take the pattern of these lines: teach patternsOnLine the form');
 });
