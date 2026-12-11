@@ -247,7 +247,7 @@ test('the overrides script comes from one pinned full commit sha, with only the 
   const get = stepOf(extractJob, 'Fetch the runtime overrides script');
   assert.match(get, /repository: StarRupture-ModLoader\/StarRupture-Game-SDK\n\s+ref: \$\{\{ env\.GAME_SDK_OVERRIDES_REF \}\}\n/);
   assert.match(get, /persist-credentials: false/);
-  assert.match(get, /sparse-checkout: \|\n\s+\/tools\/apply-runtime-overrides\.mjs\n\s+\/Server\/SDK\/Basic\.hpp\n\s+\/Server\/SDK\/CoreUObject_classes\.hpp\n\s+\/Server\/SDK\/Engine_functions\.cpp$/m);
+  assert.match(get, /sparse-checkout: \|\n\s+\/tools\/apply-runtime-overrides\.mjs\n\s+\/Server\/SDK\/Basic\.cpp\n\s+\/Server\/SDK\/Basic\.hpp\n\s+\/Server\/SDK\/CoreUObject_classes\.hpp\n\s+\/Server\/SDK\/Engine_functions\.cpp$/m);
 });
 
 test('the overrides run after the login is removed, with no secret, before the gate and the upload', () => {
