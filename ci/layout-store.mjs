@@ -20,6 +20,8 @@
 //         the older keys and adds the new ones; another exe for a stored CL is
 //         refused, so a CL is never overwritten, and so is a stored asset an Actions
 //         job did not upload, so a hand-made one is not carried into a trusted one.
+//         A stored key with another result is refused too, except where the scanner
+//         now measures more (see remeasured), and the new entry replaces it.
 //         When the result equals the stored asset it writes nothing (exit 0).
 // reference
 //         Checks a stored record against the header and writes it as a layout
@@ -124,7 +126,7 @@ export function buildRecord({ result, scanner, layoutText, run, workflowSha, at,
   const merged = new Map(old.keys.map((k) => [k.key, k]));
   for (const k of record.keys) {
     const had = merged.get(k.key);
-    if (had && !sameEntry(had, k)) throw new MapError(`CL-${cl} is already stored with another result for ${k.key}; nothing is overwritten`);
+    if (had && !sameEntry(had, k) && !remeasured(had, k)) throw new MapError(`CL-${cl} is already stored with another result for ${k.key}; nothing is overwritten`);
     merged.set(k.key, k);
   }
   return { ...record, keys: [...merged.values()].sort((a, b) => cmp(a.key, b.key)) };
@@ -132,6 +134,11 @@ export function buildRecord({ result, scanner, layoutText, run, workflowSha, at,
 
 const ENTRY = ['key', 'result', 'offset', 'size', 'boolMask'];
 const sameEntry = (a, b) => ENTRY.every((f) => a[f] === b[f]);
+
+// A stored entry the same exe may now measure differently: one that could not be read before, and a key in
+// REFLECTED_SIZE_KEYS stored with the SIMD register's size (0x20) and now sized from reflection (0x18).
+const remeasured = (had, k) => k.result === 'OK' && (had.result !== 'OK'
+  || (REFLECTED_SIZE_KEYS.has(k.key) && had.size === 0x20 && k.size === 0x18 && had.offset === k.offset && had.boolMask === k.boolMask));
 
 // True when two records describe the same build with the same keys and values (run, sha and time are information only).
 export function sameLayout(a, b) {

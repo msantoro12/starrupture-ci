@@ -82,6 +82,26 @@ test('record: the same exe again adds keys and keeps the stored ones; another ex
   assert.throws(() => make({ layoutText: layoutText([{ ...entry('AFoo::Bar', 16), size: 4 }]), existing: stored(first) }), /another result for AFoo::Bar/);
 });
 
+test('record: a register-sized FTransform member now sized from reflection replaces the stored entry', () => {
+  const keys = ['FTransform::Scale3D', 'FTransform::Translation'];
+  const at = (size, offset = 32) => layoutText(keys.map((key) => ({ ...entry(key, offset), size })));
+  const first = make({ layoutText: at(32) });
+  const next = make({ layoutText: at(24), existing: stored(first) });
+  assert.deepEqual(next.keys.map((k) => [k.key, k.offset, k.size]), keys.map((k) => [k, 32, 24]));
+  assert.equal(sameLayout(readRecord(JSON.stringify(first)), next), false, 'the new sizes are uploaded');
+  assert.throws(() => make({ layoutText: at(24, 64), existing: stored(first) }), /another result for FTransform::Scale3D/);
+  assert.throws(() => make({ layoutText: at(16), existing: stored(first) }), /another result for FTransform::Scale3D/);
+  assert.throws(() => make({ layoutText: at(32), existing: stored(next) }), /another result for FTransform::Scale3D/);
+});
+
+test('record: a key stored unread and now measured replaces the stored entry, never the other way', () => {
+  const unread = make({ layoutText: layoutText([{ key: 'AFoo::Bar', result: 'NOTYPE' }, KEYS[0]]) });
+  const read = make({ layoutText: layoutText([entry('AFoo::Bar', 16)]), existing: stored(unread) });
+  assert.deepEqual(read.keys.map((k) => [k.key, k.result]), [['ACrCrafter::CraftComponent', 'OK'], ['AFoo::Bar', 'OK']], 'a stored key not scanned this run is kept');
+  assert.throws(() => make({ layoutText: layoutText([{ key: 'AFoo::Bar', result: 'NOMEMBER' }]), existing: stored(unread) }), /another result for AFoo::Bar/);
+  assert.throws(() => make({ layoutText: layoutText([{ key: 'AFoo::Bar', result: 'NOTYPE' }]), existing: stored(read) }), /another result for AFoo::Bar/);
+});
+
 test('record: a stored asset an Actions job did not upload is not carried forward', () => {
   const first = make();
   assert.throws(() => make({ existing: stored(first, { uploader: { login: 'someone', type: 'User' } }) }), /uploaded by someone \(User\).*not trusted/);

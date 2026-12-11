@@ -483,6 +483,8 @@ built for as well as the new one.
   (`layout-CL-<CL>.json`), on this repository's `vmap-layouts` release. The `layout-store`
   job writes it, with the job's own token, only from `main`. A file already stored for a CL
   is extended with new keys only for the same exe, and only if an Actions job uploaded it;
+  a stored key keeps its result, unless it could not be read before and now can, or it is an
+  `FTransform` member stored with the register's size and now sized from reflection;
   an unchanged one is not uploaded again. The job is red when the check left nothing to
   store, because that build cannot be fetched again once `public` moves. A `test_autopilot`
   run stores on the `vmap-layouts-rehearsal` prerelease instead, which nothing reads
