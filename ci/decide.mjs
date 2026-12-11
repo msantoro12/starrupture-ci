@@ -623,7 +623,7 @@ export function checkIdentity({ repo, cl, buildid, loaderMap = null, publishedMa
   // Nothing to write: the published file already holds the CL and the candidate is the same as it for the CL, and no
   // other reason stands (a loader map that holds it, a supersede problem, an unreadable file). A caller that can
   // finish quietly in that case (the server map job: nothing is signed or published) may; any other reason still fails.
-  const nothingToWrite = supersedes === null && reasons.length === 2 && covered.length === 1 && unchanged.length === 1
+  const nothingToWrite = supersedes === null && reasons.length === 2 && (publishedMap?.builds ?? []).some((b) => b.cl === Number(cl)) && covered.length === 1 && unchanged.length === 1
     && covered[0].startsWith('the published version object map already holds ')
     && unchanged[0].includes(' changes nothing served for ');
   return { reasons, supersedes, nothingToWrite };
@@ -925,7 +925,7 @@ function identityMain(argv) {
     if (report.ok) process.stdout.write(`identity: ${report.note}\n`);
     process.exit(report.ok ? 0 : 3);
   } catch (e) {
-    console.error(`${e.message}\nusage: decide.mjs identity --repo <name> --cl <n> [--buildid <id>] [--loader-header f] [--published f] [--feed f] [--supersede <seq> --history f] --report f`);
+    console.error(`${e.message}\nusage: decide.mjs identity --repo <name> --cl <n> [--buildid <id>] [--loader-header f] [--published f] [--feed f] [--supersede <seq> --history f] [--allow-nothing-to-write 1] --report f`);
     process.exit(2);
   }
 }

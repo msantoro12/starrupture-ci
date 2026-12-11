@@ -565,6 +565,10 @@ test('identity: nothingToWrite only for a held CL with an unchanged candidate an
   assert.equal(checkIdentity({ ...args, candidate: changed }).nothingToWrite, false);
   // a CL the published file lacks with an empty change is a real problem
   assert.equal(checkIdentity({ ...args, publishedMap: vmap({ builds: [bld(129000)], functions: [frow('A', 129000)] }), candidate: vmap({ builds: [bld(129000)], functions: [frow('A', 129000)] }) }).nothingToWrite, false);
+  // a build id the published file holds under another CL is not a held CL
+  assert.equal(checkIdentity({ ...args, cl: '131000', buildid: '12900000', publishedMap: vmap({ builds: [{ ...bld(129000), source: 'public 12900000' }], functions: [] }), candidate: vmap({ builds: [{ ...bld(129000), source: 'public 12900000' }], functions: [] }) }).nothingToWrite, false);
+  // a supersede is never nothing to write
+  assert.equal(checkIdentity({ ...args, candidate: same, supersede: { seq: '1761900001', liveSeq: '1761900001' }, historyLoaded: hist(rel('130000', 'ModLoaderServer', 1761900001)) }).nothingToWrite, false);
   // an unreadable candidate or published file is never nothing to write
   assert.equal(checkIdentity({ ...args, candidate: { error: 'bad row' } }).nothingToWrite, false);
   assert.equal(checkIdentity({ ...args, publishedMap: { error: 'bad' }, candidate: same }).nothingToWrite, false);
@@ -832,6 +836,24 @@ function candidateText(edit) {
   edit(m);
   return exportFeed(m);
 }
+
+test('cli identity: --allow-nothing-to-write ends a held, unchanged file green and nothing else', () => {
+  const s = idScratch();
+  const published = s.w('published.txt', K1_LF);
+  const identical = s.w('identical.txt', candidateText(() => {}));
+  const changed = s.w('changed.txt', candidateText((m) => { m.functions[0].rva += 0x10; }));
+  const base = ['--cl', '130001', '--buildid', '27000000', '--published', published];
+  const ok = runIdentity(s, [...base, '--feed', identical, '--allow-nothing-to-write', '1'], 'ModLoaderServer');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.report.ok, true);
+  assert.equal(ok.report.nothingToWrite, true);
+  // without the flag it is a hold, as before
+  assert.equal(runIdentity(s, [...base, '--feed', identical], 'ModLoaderServer').status, 3);
+  // a changed row under the held CL is not nothing to write, flag or not
+  const bad = runIdentity(s, [...base, '--feed', changed, '--allow-nothing-to-write', '1'], 'ModLoaderServer');
+  assert.equal(bad.status, 3);
+  assert.notEqual(bad.report.nothingToWrite, true);
+});
 
 test('cli identity: a new CL that changes what is served passes; one that is held, or changes nothing, does not', () => {
   const s = idScratch();

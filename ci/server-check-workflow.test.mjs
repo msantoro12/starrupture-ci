@@ -403,7 +403,7 @@ test('row alert: after a good server map, off a rehearsal or test run, report on
   assert.equal(loaderRefDefaults.length, 2);
   assert.equal(loaderRefDefaults[0], loaderRefDefaults[1], 'a call and a dispatch scan the same loader ref');
   assert.equal(j.match(/\n {4}if: (.*)\n/)[1],
-    "${{ !cancelled() && needs.server-map.result == 'success' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && " + defaults.replace("inputs.loader_ref == 'main'", `inputs.loader_ref == '${loaderRefDefaults[0]}'`) + ' }}');
+    "${{ !cancelled() && needs.server-map.result == 'success' && needs.server-map.outputs.nothing_to_write != 'true' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && " + defaults.replace("inputs.loader_ref == 'main'", `inputs.loader_ref == '${loaderRefDefaults[0]}'`) + ' }}');
   assert.match(j, /\n {4}continue-on-error: true\n/);
   assert.ok(!/needs:.*server-row-alert|needs\.server-row-alert/.test(wf), 'nothing needs it');
   assert.ok(!/secrets\.|\n\s+environment:/.test(j), 'no secret, no environment');
@@ -539,7 +539,9 @@ test('gate: each signing of a server file comes right after the publish gate on 
     const step = text.slice(at, signAt);
     assert.ok(step.includes(`node tool/ci/server-publish-gate.mjs ${call}\n`), call);
     assert.equal(step.match(/- name: /g).length, 1, 'no step between the gate and the signing');
-    assert.doesNotMatch(step, /\n {8}(if|continue-on-error):|\|\||secrets\./);
+    // The map job's gate may skip only when the identity step found nothing to write (no signing follows then); the publish gate takes no condition.
+    const own = text === map ? step.replace("\n        if: ${{ steps.ident.outputs.nothing_to_write != 'true' }}", '') : step;
+    assert.doesNotMatch(own, /\n {8}(if|continue-on-error):|\|\||secrets\./);
   }
   assert.ok(map.includes('out/server-result.json'), 'the publish job gets the scanned exe identity');
 });

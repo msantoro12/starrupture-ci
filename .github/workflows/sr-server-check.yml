@@ -679,6 +679,8 @@ jobs:
       # A published CL is not released again, and the file has to change what is served for its CL (ci/decide.mjs
       # identity). A rehearsal re-runs a CL on purpose and is not judged here. A supersede names the server file that is live
       # now and lifts only the "already released" reason; the published lines were held unchanged just above and stay so.
+      # A file that the published one already holds and that changes nothing for its CL is not a failure: the job ends green
+      # with nothing signed (output nothing_to_write; server-publish and server-row-alert skip). Any other reason fails.
       - name: Check the version identity of the new server file
         id: ident
         if: ${{ env.REHEARSAL != 'true' }}
