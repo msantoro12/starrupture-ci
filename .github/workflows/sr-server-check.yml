@@ -494,6 +494,10 @@ jobs:
     if: ${{ !cancelled() && needs.server-layout.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # true when the published server file already holds the CL and the new file changes nothing for it: the job
+    # then ends green with nothing signed, and server-publish and server-row-alert do not run.
+    outputs:
+      nothing_to_write: ${{ steps.ident.outputs.nothing_to_write }}
     permissions:
       contents: read
     # One run at a time reads the published files (the client chain's group).
@@ -676,6 +680,7 @@ jobs:
       # identity). A rehearsal re-runs a CL on purpose and is not judged here. A supersede names the server file that is live
       # now and lifts only the "already released" reason; the published lines were held unchanged just above and stay so.
       - name: Check the version identity of the new server file
+        id: ident
         if: ${{ env.REHEARSAL != 'true' }}
         env:
           FIRST_PUBLISH: ${{ steps.live.outputs.first_publish }}
@@ -688,14 +693,19 @@ jobs:
           sup_flag=()
           if [ -n "$SUPERSEDE" ]; then sup_flag=(--supersede "$SUPERSEDE"); fi
           ident=0
-          node tool/ci/decide.mjs identity --repo ModLoaderServer --cl "$CL" --buildid "$BUILD_ID" "${published[@]}" "${sup_flag[@]}" --feed out/server.feed.txt --history live/vmap-history.json --report out/identity.json || ident=$?
+          node tool/ci/decide.mjs identity --repo ModLoaderServer --cl "$CL" --buildid "$BUILD_ID" "${published[@]}" "${sup_flag[@]}" --feed out/server.feed.txt --history live/vmap-history.json --report out/identity.json --allow-nothing-to-write 1 || ident=$?
           if [ "$ident" -ne 0 ]; then
             node -e 'let r = {}; try { r = JSON.parse(require("fs").readFileSync("out/identity.json", "utf8")); } catch {} for (const x of r.reasons ?? []) console.log("::error::" + x);'
             echo "::error::the version identity check did not pass for the server file (identity exit $ident); nothing was signed or staged"; exit 2
           fi
+          if [ "$(node -p "JSON.parse(require('fs').readFileSync('out/identity.json', 'utf8')).nothingToWrite === true")" = true ]; then
+            echo "nothing_to_write=true" >> "$GITHUB_OUTPUT"
+            echo "Nothing to write: the published server file already holds CL-$CL and the new file changes nothing for it. Nothing is signed or published." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Released loaders without the same-exe binding read whatever is published (ci/VERSION-MAP.md, "The publish gate").
       - name: Gate the server file for older loaders
+        if: ${{ steps.ident.outputs.nothing_to_write != 'true' }}
         run: |
           set -euo pipefail
           node tool/ci/server-publish-gate.mjs out/server.feed.txt --result chk/server-result.json
@@ -703,6 +713,7 @@ jobs:
       # The chain's one seq, above the server file's own last seq (not the client's), and a signature with the TEST key (k1,
       # which no released loader trusts) to prove the path before the publish job uses the release key.
       - name: Sign with the TEST key as a dry run and record the seq
+        if: ${{ steps.ident.outputs.nothing_to_write != 'true' }}
         env:
           VMAP_SIGN_KEY_TEST: ${{ secrets.VMAP_SIGN_KEY_TEST }}
           LAST_SEQ: ${{ steps.seq.outputs.last_seq }}
@@ -747,7 +758,7 @@ jobs:
   server-row-alert:
     name: server-row-alert
     needs: [server-layout, server-map]
-    if: ${{ !cancelled() && needs.server-map.result == 'success' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && inputs.loader_repo == 'StarRupture-ModLoader/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
+    if: ${{ !cancelled() && needs.server-map.result == 'success' && needs.server-map.outputs.nothing_to_write != 'true' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && inputs.loader_repo == 'StarRupture-ModLoader/StarRupture-ModLoader' && inputs.loader_ref == 'main' && inputs.scanner_repo == 'msantoro12/StarRupture-ModLoader' && inputs.scanner_ref == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true
@@ -788,7 +799,7 @@ jobs:
   server-publish:
     name: server-publish
     needs: [server-layout, server-map]
-    if: ${{ !cancelled() && needs.server-layout.result == 'success' && needs.server-map.result == 'success' }}
+    if: ${{ !cancelled() && needs.server-layout.result == 'success' && needs.server-map.result == 'success' && needs.server-map.outputs.nothing_to_write != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: vmap-sign
