@@ -621,11 +621,14 @@ export function checkIdentity({ repo, cl, buildid, loaderMap = null, publishedMa
   const unchanged = checkCandidateChange({ candidate, published: publishedMap, cl });
   reasons.push(...covered, ...unchanged);
   // Nothing to write: the published file already holds the CL and the candidate is the same as it for the CL, and no
-  // other reason stands (a loader map that holds it, a supersede problem, an unreadable file). A caller that can
-  // finish quietly in that case (the server map job: nothing is signed or published) may; any other reason still fails.
-  const nothingToWrite = supersedes === null && reasons.length === 2 && (publishedMap?.builds ?? []).some((b) => b.cl === Number(cl)) && covered.length === 1 && unchanged.length === 1
-    && covered[0].startsWith('the published version object map already holds ')
-    && unchanged[0].includes(' changes nothing served for ');
+  // other reason stands (a loader map that holds it, a supersede problem, an unreadable file). A valid supersede that adds
+  // nothing is the same case: its only reason is the unchanged candidate. A caller that can finish quietly in that case
+  // (the server map job: nothing is signed or published) may; any other reason still fails.
+  const heldHere = (publishedMap?.builds ?? []).some((b) => b.cl === Number(cl));
+  const unchangedOnly = unchanged.length === 1 && unchanged[0].includes(' changes nothing served for ');
+  const nothingToWrite = heldHere && unchangedOnly && (supersedes !== null
+    ? reasons.length === 1
+    : reasons.length === 2 && covered.length === 1 && covered[0].startsWith('the published version object map already holds '));
   return { reasons, supersedes, nothingToWrite };
 }
 
