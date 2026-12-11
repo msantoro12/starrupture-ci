@@ -483,6 +483,8 @@ built for as well as the new one.
   (`layout-CL-<CL>.json`), on this repository's `vmap-layouts` release. The `layout-store`
   job writes it, with the job's own token, only from `main`. A file already stored for a CL
   is extended with new keys only for the same exe, and only if an Actions job uploaded it;
+  a stored key keeps its result, unless it could not be read before and now can, or it is an
+  `FTransform` member stored with the register's size and now sized from reflection;
   an unchanged one is not uploaded again. The job is red when the check left nothing to
   store, because that build cannot be fetched again once `public` moves. A `test_autopilot`
   run stores on the `vmap-layouts-rehearsal` prerelease instead, which nothing reads
@@ -541,7 +543,7 @@ built for as well as the new one.
   enclosing struct's size (0x50) for that member, the SDK says 0x18 (an `FKey`), the SDK is right, and no row is
   published for the member, so the wrong stored value reaches nothing. It is for any build because the same scan
   fault gives the same size in every stored layout the scan wrote. The entry comes out when the scan is fixed;
-  a stored layout is never replaced, so take it out once no stored layout written before the fix can be the
+  a stored result for this key is never replaced, so take it out once no stored layout written before the fix can be the
   reference again (until then a stored layout with the old size would be a difference again).
 - If any of that is missing, nothing is guessed. The run holds, and the hold names what
   is missing ("no reference layout to find what moved: no stored layout for CL-N ...").
