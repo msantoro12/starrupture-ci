@@ -567,8 +567,11 @@ test('identity: nothingToWrite only for a held CL with an unchanged candidate an
   assert.equal(checkIdentity({ ...args, publishedMap: vmap({ builds: [bld(129000)], functions: [frow('A', 129000)] }), candidate: vmap({ builds: [bld(129000)], functions: [frow('A', 129000)] }) }).nothingToWrite, false);
   // a build id the published file holds under another CL is not a held CL
   assert.equal(checkIdentity({ ...args, cl: '131000', buildid: '12900000', publishedMap: vmap({ builds: [{ ...bld(129000), source: 'public 12900000' }], functions: [] }), candidate: vmap({ builds: [{ ...bld(129000), source: 'public 12900000' }], functions: [] }) }).nothingToWrite, false);
-  // a supersede is never nothing to write
-  assert.equal(checkIdentity({ ...args, candidate: same, supersede: { seq: '1761900001', liveSeq: '1761900001' }, historyLoaded: hist(rel('130000', 'ModLoaderServer', 1761900001)) }).nothingToWrite, false);
+  // a valid supersede that adds nothing is nothing to write; a changed candidate or a bad supersede is not
+  const okSup = { supersede: { seq: '1761900001', liveSeq: '1761900001' }, historyLoaded: hist(rel('130000', 'ModLoaderServer', 1761900001)) };
+  assert.equal(checkIdentity({ ...args, candidate: same, ...okSup }).nothingToWrite, true);
+  assert.equal(checkIdentity({ ...args, candidate: changed, ...okSup }).nothingToWrite, false);
+  assert.equal(checkIdentity({ ...args, candidate: same, ...okSup, supersede: { seq: '1761900001', liveSeq: '1761900009' } }).nothingToWrite, false);
   // an unreadable candidate or published file is never nothing to write
   assert.equal(checkIdentity({ ...args, candidate: { error: 'bad row' } }).nothingToWrite, false);
   assert.equal(checkIdentity({ ...args, publishedMap: { error: 'bad' }, candidate: same }).nothingToWrite, false);
