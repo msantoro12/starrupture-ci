@@ -543,7 +543,7 @@ built for as well as the new one.
   enclosing struct's size (0x50) for that member, the SDK says 0x18 (an `FKey`), the SDK is right, and no row is
   published for the member, so the wrong stored value reaches nothing. It is for any build because the same scan
   fault gives the same size in every stored layout the scan wrote. The entry comes out when the scan is fixed;
-  a stored layout is never replaced, so take it out once no stored layout written before the fix can be the
+  a stored result for this key is never replaced, so take it out once no stored layout written before the fix can be the
   reference again (until then a stored layout with the old size would be a difference again).
 - If any of that is missing, nothing is guessed. The run holds, and the hold names what
   is missing ("no reference layout to find what moved: no stored layout for CL-N ...").

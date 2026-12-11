@@ -92,6 +92,8 @@ test('record: a register-sized FTransform member now sized from reflection repla
   assert.throws(() => make({ layoutText: at(24, 64), existing: stored(first) }), /another result for FTransform::Scale3D/);
   assert.throws(() => make({ layoutText: at(16), existing: stored(first) }), /another result for FTransform::Scale3D/);
   assert.throws(() => make({ layoutText: at(32), existing: stored(next) }), /another result for FTransform::Scale3D/);
+  const other = (size) => layoutText([{ ...entry('AFoo::Bar', 16), size }]);
+  assert.throws(() => make({ layoutText: other(24), existing: stored(make({ layoutText: other(32) })) }), /another result for AFoo::Bar/);
 });
 
 test('record: a key stored unread and now measured replaces the stored entry, never the other way', () => {

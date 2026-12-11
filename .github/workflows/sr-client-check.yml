@@ -2672,7 +2672,7 @@ jobs:
   # request trigger and the check job's environment takes deployments from main only, so no fork or other ref
   # reaches it. It reads the check's own artifact and writes with the job's token; no environment, no secret, and
   # the only code it runs is this repository's ci/ at main. A CL already stored is extended only for the same exe
-  # and only when an Actions job uploaded the stored asset, never overwritten; an unchanged one is not uploaded
+  # and only when an Actions job uploaded the stored asset, a stored result kept (layout-store.mjs names the exceptions); an unchanged one is not uploaded
   # again, and an upload is read back. The build cannot be fetched again once public moves, so this job is red
   # (not a warning) when the check left nothing to store. The saved file lists the keys the plugins asked for when it
   # was saved, so sr-layout-refresh.yml runs a public check once a day with refresh_layout on, which ends here: every
