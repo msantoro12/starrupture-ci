@@ -403,7 +403,7 @@ test('row alert: after a good server map, off a rehearsal or test run, report on
   assert.equal(loaderRefDefaults.length, 2);
   assert.equal(loaderRefDefaults[0], loaderRefDefaults[1], 'a call and a dispatch scan the same loader ref');
   assert.equal(j.match(/\n {4}if: (.*)\n/)[1],
-    "${{ !cancelled() && needs.server-map.result == 'success' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && " + defaults.replace("inputs.loader_ref == 'main'", `inputs.loader_ref == '${loaderRefDefaults[0]}'`) + ' }}');
+    "${{ !cancelled() && needs.server-map.result == 'success' && needs.server-map.outputs.nothing_to_write != 'true' && inputs.rehearsal != true && github.ref == 'refs/heads/main' && " + defaults.replace("inputs.loader_ref == 'main'", `inputs.loader_ref == '${loaderRefDefaults[0]}'`) + ' }}');
   assert.match(j, /\n {4}continue-on-error: true\n/);
   assert.ok(!/needs:.*server-row-alert|needs\.server-row-alert/.test(wf), 'nothing needs it');
   assert.ok(!/secrets\.|\n\s+environment:/.test(j), 'no secret, no environment');
@@ -539,7 +539,9 @@ test('gate: each signing of a server file comes right after the publish gate on 
     const step = text.slice(at, signAt);
     assert.ok(step.includes(`node tool/ci/server-publish-gate.mjs ${call}\n`), call);
     assert.equal(step.match(/- name: /g).length, 1, 'no step between the gate and the signing');
-    assert.doesNotMatch(step, /\n {8}(if|continue-on-error):|\|\||secrets\./);
+    // The map job's gate may skip only when the identity step found nothing to write (no signing follows then); the publish gate takes no condition.
+    const own = text === map ? step.replace("\n        if: ${{ steps.ident.outputs.nothing_to_write != 'true' }}", '') : step;
+    assert.doesNotMatch(own, /\n {8}(if|continue-on-error):|\|\||secrets\./);
   }
   assert.ok(map.includes('out/server-result.json'), 'the publish job gets the scanned exe identity');
 });
@@ -550,4 +552,20 @@ test('held keys: each completeness gate takes --held, and each feed export holds
   for (const g of gates) assert.ok(g.includes('--held tool/ci/held-keys.txt'), g);
   const exports = [...wf.matchAll(/held=\(--held tool\/ci\/held-keys\.txt\)\n[^\n]*held\+=\(--published [^\n]*\n[^\n]*version-map\.mjs export-feed [^\n]*"\$\{held\[@\]\}"\n/g)];
   assert.equal(exports.length, [...wf.matchAll(/version-map\.mjs export-feed /g)].length);
+});
+
+// A server file that the published one already holds and that changes nothing for its CL is a run with nothing to write:
+// the map job ends green and signs and publishes nothing. Any other identity reason still fails the job.
+test('nothing to write: the map job ends green, nothing is signed, publish and alert skip', () => {
+  const ident = stepOf(map, 'Check the version identity of the new server file');
+  assert.ok(ident.includes('id: ident') && ident.includes('--allow-nothing-to-write 1'), 'the identity call allows only that case');
+  assert.ok(ident.includes('exit 2') && ident.includes('"nothing_to_write=true" >> "$GITHUB_OUTPUT"'), 'a failure still exits 2; the case is an output');
+  assert.ok(map.includes('nothing_to_write: ${{ steps.ident.outputs.nothing_to_write }}'), 'the job exposes it');
+  for (const name of ['Gate the server file for older loaders', 'Sign with the TEST key as a dry run and record the seq']) {
+    assert.ok(stepOf(map, name).includes("if: ${{ steps.ident.outputs.nothing_to_write != 'true' }}"), `${name} is skipped`);
+  }
+  assert.ok(publish.includes("needs.server-map.outputs.nothing_to_write != 'true'"), 'server-publish does not run');
+  assert.ok(job(wf, 'server-row-alert').includes("needs.server-map.outputs.nothing_to_write != 'true'"), 'server-row-alert does not run');
+  // The checks before the identity step are untouched and still stop the job.
+  assert.ok(map.indexOf('published-base.mjs preserve') < map.indexOf('--allow-nothing-to-write'), 'every published line is held before');
 });

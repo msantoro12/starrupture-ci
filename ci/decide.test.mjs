@@ -553,6 +553,29 @@ test('identity: decide holds a CL the released loader or the published version o
   assert.equal(run(covered, { g3: ok({ ok: true, cl: '127999', previousCl: '127004', proof: true }) }).decision, 'M');
 });
 
+test('identity: nothingToWrite only for a held CL with an unchanged candidate and no other reason', () => {
+  const published = vmap({ builds: [bld(130000)], functions: [frow('A', 130000)] });
+  const same = vmap({ builds: [bld(130000)], functions: [frow('A', 130000)] });
+  const changed = vmap({ builds: [bld(130000)], functions: [frow('A', 130000, 0x6600)] });
+  const args = { repo: 'ModLoaderServer', cl: '130000', buildid: '13000000', loaderMap: null, publishedMap: published };
+  const r = checkIdentity({ ...args, candidate: same });
+  assert.equal(r.nothingToWrite, true);
+  assert.equal(r.reasons.length, 2, 'the reasons are still given: the default stays a hold');
+  // a held CL whose candidate differs is a real problem, not nothing to write
+  assert.equal(checkIdentity({ ...args, candidate: changed }).nothingToWrite, false);
+  // a CL the published file lacks with an empty change is a real problem
+  assert.equal(checkIdentity({ ...args, publishedMap: vmap({ builds: [bld(129000)], functions: [frow('A', 129000)] }), candidate: vmap({ builds: [bld(129000)], functions: [frow('A', 129000)] }) }).nothingToWrite, false);
+  // a build id the published file holds under another CL is not a held CL
+  assert.equal(checkIdentity({ ...args, cl: '131000', buildid: '12900000', publishedMap: vmap({ builds: [{ ...bld(129000), source: 'public 12900000' }], functions: [] }), candidate: vmap({ builds: [{ ...bld(129000), source: 'public 12900000' }], functions: [] }) }).nothingToWrite, false);
+  // a supersede is never nothing to write
+  assert.equal(checkIdentity({ ...args, candidate: same, supersede: { seq: '1761900001', liveSeq: '1761900001' }, historyLoaded: hist(rel('130000', 'ModLoaderServer', 1761900001)) }).nothingToWrite, false);
+  // an unreadable candidate or published file is never nothing to write
+  assert.equal(checkIdentity({ ...args, candidate: { error: 'bad row' } }).nothingToWrite, false);
+  assert.equal(checkIdentity({ ...args, publishedMap: { error: 'bad' }, candidate: same }).nothingToWrite, false);
+  // the released loader's map holding the CL adds a reason: not nothing to write
+  assert.equal(checkIdentity({ ...args, loaderMap: published, candidate: same }).nothingToWrite, false);
+});
+
 test('identity: checkIdentity gives the reasons for a candidate and the seq a supersede replaces', () => {
   const published = vmap({ builds: [bld(130000)], functions: [frow('A', 130000)] });
   const history = hist(rel('130000', 'ModLoader', 1761900001));
@@ -563,7 +586,7 @@ test('identity: checkIdentity gives the reasons for a candidate and the seq a su
   // without the input: already held, whatever the candidate
   assert.match(checkIdentity({ ...args, candidate: changed }).reasons.join(), /published version object map already holds CL-130000/);
   // with the input and a changed candidate: accepted
-  assert.deepEqual(checkIdentity({ ...args, candidate: changed, supersede: sup }), { reasons: [], supersedes: 1761900001 });
+  assert.deepEqual(checkIdentity({ ...args, candidate: changed, supersede: sup }), { reasons: [], supersedes: 1761900001, nothingToWrite: false });
   // with the input and an identical candidate: rejected
   const identical = checkIdentity({ ...args, candidate: same, supersede: sup });
   assert.match(identical.reasons.join(), /changes nothing served for CL-130000/);
@@ -671,7 +694,7 @@ test('supersede: accepted with the input and a changed candidate, rejected witho
   assert.equal(ok2.d.decision, 'M');
   assert.equal(ok2.d.supersedes, 1761900001);
   assert.match(ok2.d.notes.join(' | '), /supersede: a second release of CL-130000, replacing the release served now \(seq 1761900001\)/);
-  assert.deepEqual(ok2.id, { reasons: [], supersedes: 1761900001 });
+  assert.deepEqual(ok2.id, { reasons: [], supersedes: 1761900001, nothingToWrite: false });
   // rejected without the input, even with a changed candidate
   const plain = chain(state, 130000, { rva: 0x6600 });
   holds(plain.d, /already released for CL-130000/);
@@ -709,7 +732,7 @@ test('supersede: G3 lets it through once the loader header already holds the CL 
   const sup2 = chain(state, 130000, { previousCl: header.previousCl, supersede: sup, rva: 0x6600 });
   assert.equal(sup2.d.decision, 'M', sup2.d.reasons.join(' | '));
   assert.equal(sup2.d.supersedes, 1761900001);
-  assert.deepEqual(sup2.id, { reasons: [], supersedes: 1761900001 });
+  assert.deepEqual(sup2.id, { reasons: [], supersedes: 1761900001, nothingToWrite: false });
   // with a supersede and an identical candidate: the decision cannot see the candidate, the identity check after the build rejects it
   const same = chain(state, 130000, { previousCl: header.previousCl, supersede: sup });
   assert.match(same.id.reasons.join(' | '), /the candidate version object map changes nothing served for CL-130000/);
@@ -813,6 +836,24 @@ function candidateText(edit) {
   edit(m);
   return exportFeed(m);
 }
+
+test('cli identity: --allow-nothing-to-write ends a held, unchanged file green and nothing else', () => {
+  const s = idScratch();
+  const published = s.w('published.txt', K1_LF);
+  const identical = s.w('identical.txt', candidateText(() => {}));
+  const changed = s.w('changed.txt', candidateText((m) => { m.functions[0].rva += 0x10; }));
+  const base = ['--cl', '130001', '--buildid', '27000000', '--published', published];
+  const ok = runIdentity(s, [...base, '--feed', identical, '--allow-nothing-to-write', '1'], 'ModLoaderServer');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.report.ok, true);
+  assert.equal(ok.report.nothingToWrite, true);
+  // without the flag it is a hold, as before
+  assert.equal(runIdentity(s, [...base, '--feed', identical], 'ModLoaderServer').status, 3);
+  // a changed row under the held CL is not nothing to write, flag or not
+  const bad = runIdentity(s, [...base, '--feed', changed, '--allow-nothing-to-write', '1'], 'ModLoaderServer');
+  assert.equal(bad.status, 3);
+  assert.notEqual(bad.report.nothingToWrite, true);
+});
 
 test('cli identity: a new CL that changes what is served passes; one that is held, or changes nothing, does not', () => {
   const s = idScratch();

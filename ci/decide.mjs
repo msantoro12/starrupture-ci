@@ -617,9 +617,16 @@ export function checkIdentity({ repo, cl, buildid, loaderMap = null, publishedMa
     if (s.error) reasons.push(s.error);
     else supersedes = s.seq;
   }
-  reasons.push(...checkCovered({ cl, buildid, loaderMap, publishedMap, secondRelease: supersedes !== null }));
-  reasons.push(...checkCandidateChange({ candidate, published: publishedMap, cl }));
-  return { reasons, supersedes };
+  const covered = checkCovered({ cl, buildid, loaderMap, publishedMap, secondRelease: supersedes !== null });
+  const unchanged = checkCandidateChange({ candidate, published: publishedMap, cl });
+  reasons.push(...covered, ...unchanged);
+  // Nothing to write: the published file already holds the CL and the candidate is the same as it for the CL, and no
+  // other reason stands (a loader map that holds it, a supersede problem, an unreadable file). A caller that can
+  // finish quietly in that case (the server map job: nothing is signed or published) may; any other reason still fails.
+  const nothingToWrite = supersedes === null && reasons.length === 2 && (publishedMap?.builds ?? []).some((b) => b.cl === Number(cl)) && covered.length === 1 && unchanged.length === 1
+    && covered[0].startsWith('the published version object map already holds ')
+    && unchanged[0].includes(' changes nothing served for ');
+  return { reasons, supersedes, nothingToWrite };
 }
 
 // inputs: { repo, autopilot, g1, g2, g3, g4, g5, plugins, fields?, rigPlugins?, history }, each a loadJson()
@@ -888,7 +895,7 @@ function checkBuildId(a) {
 }
 
 // decide.mjs identity --repo R --cl N [--buildid B] [--loader-header f] [--published f] [--feed f]
-//     [--supersede S --history f] --report f
+//     [--supersede S --history f] [--allow-nothing-to-write 1] --report f
 // The version identity check on its own (the publish job's re-check, and the chain's check of the candidate feed):
 // writes { ok, step: 'identity', reasons }, the report `decide.mjs hold --report` turns into a decision. Exit 0 ok,
 // 3 hold, 2 usage.
@@ -900,17 +907,25 @@ function identityMain(argv) {
     const maps = readMaps(a);
     const supersede = supersedeOf(a, maps);
     if (supersede !== undefined && a.history === undefined) throw new Error('--supersede needs --history');
-    const { reasons, supersedes } = checkIdentity({
+    const { reasons, supersedes, nothingToWrite } = checkIdentity({
       repo: a.repo, cl: a.cl, buildid: a.buildid, loaderMap: maps.loaderMap, publishedMap: maps.publishedMap, candidate: maps.candidate,
       supersede, historyLoaded: a.history === undefined ? undefined : loadHistory(a.history),
     });
+    // --allow-nothing-to-write 1: a file that is already published and unchanged is not a failure, it is a run with nothing
+    // to write (exit 0, nothingToWrite true in the report). Without the flag it stays a hold.
+    if (nothingToWrite && a['allow-nothing-to-write'] === '1') {
+      const note = `nothing to write: ${reasons[0]}, and the candidate changes nothing served for CL-${a.cl}`;
+      writeFileSync(a.report, `${JSON.stringify({ ok: true, step: 'identity', nothingToWrite: true, note, supersedes: null }, null, 2)}\n`);
+      process.stdout.write(`identity: ${note}\n`);
+      process.exit(0);
+    }
     const report = reasons.length ? { ok: false, step: 'identity', reasons } : { ok: true, step: 'identity', note: `CL-${a.cl} is not yet served and the candidate changes what is served${supersedes === null ? '' : ` (supersedes seq ${supersedes})`}`, supersedes };
     writeFileSync(a.report, `${JSON.stringify(report, null, 2)}\n`);
     for (const r of reasons) process.stderr.write(`${r}\n`);
     if (report.ok) process.stdout.write(`identity: ${report.note}\n`);
     process.exit(report.ok ? 0 : 3);
   } catch (e) {
-    console.error(`${e.message}\nusage: decide.mjs identity --repo <name> --cl <n> [--buildid <id>] [--loader-header f] [--published f] [--feed f] [--supersede <seq> --history f] --report f`);
+    console.error(`${e.message}\nusage: decide.mjs identity --repo <name> --cl <n> [--buildid <id>] [--loader-header f] [--published f] [--feed f] [--supersede <seq> --history f] [--allow-nothing-to-write 1] --report f`);
     process.exit(2);
   }
 }
