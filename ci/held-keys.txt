@@ -7,12 +7,8 @@ FActorInstanceHandle::ManagerInterface
 FActorInstanceHandle::InstanceIndex
 UCrBuildingComponent::HelperLocation
 UCrBuildingComponent::PlacementLocation
-UCrMassBuildingSpawnerSubsystem::LastSpawnFrame
 ACrAPHelper::SnapState
 FCrHelperSnapState
 FCrHelperSnapState::SnappedActors
 # Client only: it is on the server file already.
 TClassMap<EClassRepNodeMapping>::Map client
-# Function keys.
-UMassVisualizationComponent::FindOrAddVisualDesc
-UCrMassBuildingRepresentationSubsystem::RegisterPillarNavigation
