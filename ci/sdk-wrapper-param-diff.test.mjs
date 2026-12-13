@@ -1,0 +1,145 @@
+// Tests for ci/sdk-wrapper-param-diff.mjs on small made-up dumps in Dumper-7's layout.
+//
+//   node --test ci/sdk-wrapper-param-diff.test.mjs
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const script = join(dirname(fileURLToPath(import.meta.url)), 'sdk-wrapper-param-diff.mjs');
+const hex = (n, w = 4) => `0x${n.toString(16).toUpperCase().padStart(w, '0')}`;
+
+// functions: [name, [[type, member, offset, size]], paramsSize]; kind: the Building ID numbers.
+function dumpFiles({ functions, ids }) {
+  const wrappers = functions.map(([name]) => `// Function Game.Thing.${name}
+// (Native, Public)
+
+void UThing::${name}(int32 Value)
+{
+	static class UFunction* Func = nullptr;
+
+	Params::Thing_${name} Parms{};
+
+	UObject::ProcessEvent(Func, &Parms);
+}
+
+`).join('');
+  const params = functions.map(([name, members, size]) => `// Function Game.Thing.${name}
+// ${hex(size)} (${hex(size)} - 0x0000)
+struct Thing_${name} final
+{
+public:
+${members.map(([type, member, offset, bytes]) => `\t${type}     ${member};     // ${hex(offset)}(${hex(bytes)})(Parm, NativeAccessSpecifierPublic)`).join('\n')}
+};
+DUMPER7_ASSERTS_Thing_${name};
+
+`).join('');
+  const enums = `// Enum Game.EBuildingID
+// NumValues: 0x0002
+enum class EBuildingID : uint8
+{
+${ids.map(([n, v]) => `\t${n}     = ${v},`).join('\n')}
+};
+
+`;
+  return { 'Game_functions.cpp': wrappers, 'Game_parameters.hpp': params, 'Game_structs.hpp': enums };
+}
+
+const OLD = { functions: [
+  ['SetCount', [['int32', 'Count', 0, 4]], 4],
+  ['Same', [['int32', 'Value', 0, 4]], 4],
+  ['Gone', [['int32', 'Value', 0, 4]], 4],
+  ['Tick', [['int32', 'Delta', 0, 4]], 4],
+], ids: [['Smelter', 1], ['Furnace', 2]] };
+const NEW = { functions: [
+  ['SetCount', [['int32', 'Count', 0, 4], ['int32', 'Extra', 4, 4]], 8],
+  ['Same', [['int32', 'Value', 0, 4]], 4],
+  ['Tick', [['float', 'Delta', 0, 4]], 4],
+], ids: [['Smelter', 2], ['Furnace', 1]] };
+
+const write = (root, files, cl) => {
+  mkdirSync(join(root, 'SDK'), { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(root, 'SDK', name), `\uFEFF${text.replace(/\n/g, '\r\n')}`);
+  writeFileSync(join(root, 'build_cl.txt'), `${cl}\r\n`);
+};
+
+// A scratch directory: a Game SDK repository with one commit per entry of `history`, the new dump and two mods.
+function setup(t, { history = [[100, OLD]], cl = 200, next = NEW } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'sr-param-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, 'game-sdk');
+  mkdirSync(repo);
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { windowsHide: true, stdio: 'pipe' });
+  git('init', '-q');
+  for (const [n, dump] of history) {
+    rmSync(join(repo, 'Client'), { recursive: true, force: true });
+    write(join(repo, 'Client'), dumpFiles(dump), n);
+    git('add', '-A');
+    git('commit', '-q', '-m', `CL-${n}`, '--allow-empty');
+  }
+  if (next) write(join(dir, 'new'), dumpFiles(next), cl);
+  mkdirSync(join(dir, 'StarRupture-Plugin-Alpha', 'src'), { recursive: true });
+  writeFileSync(join(dir, 'StarRupture-Plugin-Alpha', 'src', 'plugin.cpp'), [
+    'void Run(SDK::UThing* thing) {', '  thing->SetCount(1);', '  auto id = SDK::EBuildingID::Smelter;', '  // thing->Gone(2);', '}', ''].join('\n'));
+  mkdirSync(join(dir, 'StarRupture-Plugin-Beta'));
+  writeFileSync(join(dir, 'StarRupture-Plugin-Beta', 'own.cpp'), 'void Own::Tick(float d) {}\nvoid f(Other* o) { o->Tick(1.f); }\n');
+  return dir;
+}
+
+function run(dir, extra = []) {
+  const report = join(dir, 'report.md');
+  execFileSync(process.execPath, [script, '--new', join(dir, 'new'), '--sdk-repo', join(dir, 'game-sdk'), '--report', report,
+    '--json', join(dir, 'report.json'), '--callers', join(dir, 'StarRupture-Plugin-Alpha'), '--callers', join(dir, 'StarRupture-Plugin-Beta'), ...extra], { windowsHide: true, stdio: 'pipe' });
+  return readFileSync(report, 'utf8');
+}
+const section = (md, title) => (md.split(`### ${title}`)[1] ?? '').split('\n### ')[0];
+
+test('changed parameters and renumbered enums are listed, and what the mods call is flagged', (t) => {
+  const dir = setup(t);
+  const md = run(dir);
+  assert.match(md, /CL-100 to CL-200/);
+  assert.ok(!/INCOMPLETE|not scanned:/.test(md), md);
+  const called = section(md, 'Changed or removed functions our mods call');
+  assert.match(called, /UThing::SetCount.*game writes past|UThing::SetCount.*paramsSize/);
+  assert.match(called, /Alpha `src\/plugin\.cpp:2`/);
+  assert.match(section(md, 'Renumbered enums'), /EBuildingID.*Smelter 1->2.*Alpha/);
+  assert.match(section(md, 'Other removed functions'), /UThing::Gone/, 'a commented-out call is not a call');
+  assert.ok(!md.includes('UThing::Same'), 'an unchanged function is not listed');
+  const json = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+  assert.equal(json.previous.cl, 100);
+  assert.deepEqual(json.changed.map((c) => c.cpp).sort(), ['UThing::SetCount', 'UThing::Tick']);
+});
+
+test('a shared method name is set apart, and a mod\'s own method of that name is not a call', (t) => {
+  const md = run(setup(t));
+  const shared = section(md, 'Same method name, class not named by that mod');
+  assert.match(shared, /UThing::Tick/);
+  assert.match(shared, /Beta `own\.cpp:2`/);
+  assert.ok(!shared.includes('own.cpp:1'), shared);
+});
+
+test('the previous dump is the highest build below the new one', (t) => {
+  const md = run(setup(t, { history: [[90, NEW], [100, OLD], [300, NEW], [200, NEW]] }));
+  assert.match(md, /CL-100 to CL-200/);
+});
+
+test('it says so in the report, and exits 0, when there is nothing to compare or the script fails', (t) => {
+  assert.match(run(setup(t, { history: [[200, OLD]] })), /No result: the Game SDK holds no client dump of a build before CL-200/);
+  assert.match(run(setup(t, { next: null })), /No result: this run has no new dump/);
+  const noRepo = setup(t);
+  rmSync(join(noRepo, 'game-sdk'), { recursive: true, force: true });
+  assert.match(run(noRepo), /No result: the diff script failed\./);
+  assert.match(run(setup(t), ['--bogus', 'x']), /No result: the diff script failed\. unknown argument --bogus/);
+});
+
+test('a dump it cannot read fully is called incomplete, and a mod that is missing is named', (t) => {
+  const dir = setup(t);
+  writeFileSync(join(dir, 'new', 'SDK', 'Game_functions.cpp'), '// Function Game.Thing.SetCount\nnot a wrapper\n');
+  const md = run(dir, ['--callers', join(dir, 'StarRupture-Plugin-Gamma')]);
+  assert.match(md, /INCOMPLETE/);
+  assert.match(md, /Sources not scanned: Gamma\./);
+});

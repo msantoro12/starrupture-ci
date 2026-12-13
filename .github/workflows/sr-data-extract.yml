@@ -682,3 +682,61 @@ jobs:
           # A run that was cancelled (the watcher's poll cancels one when a build change starts the update path)
           # reports its status but does not fail on top of the cancel: the run ends as cancelled, not failed.
           if ($status -ne 'ok' -and $env:CANCELLED -ne 'true') { Write-Host "::error title=Data extract::status '$status'. $reason"; exit 1 }
+
+  # Report only: what the new client SDK changed against the previous build's (function parameters
+  # and enum numbers), and which of it our public mods name. continue-on-error, on the job and the
+  # step, keeps it from failing or gating the run. No environment, no secret: it reads public
+  # sources and the SDK artifact of this run, and builds nothing.
+  sdk-diff:
+    name: SDK parameter diff
+    needs: extract
+    if: ${{ !cancelled() && needs.extract.outputs.sdk_artifact_name != '' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      BRANCH: ${{ inputs.branch }}
+      BUILDID: ${{ inputs.buildid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the new SDK
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.extract.outputs.sdk_artifact_name }}
+          path: new-sdk
+
+      # The earlier dumps are in the Game SDK's history. The mods are the public ones in
+      # ci/plugin-names.json and the loader, at their default branches. A clone that fails is
+      # named in the report, never fatal.
+      - name: Compare with the previous build's SDK
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          git clone -q --bare https://github.com/StarRupture-ModLoader/StarRupture-Game-SDK.git game-sdk.git || echo '::warning::the Game SDK could not be cloned'
+          args=()
+          for repo in StarRupture-ModLoader/StarRupture-ModLoader $(jq -r '.[] | (.Owner // "StarRupture-ModLoader") + "/" + .Repo' ci/plugin-names.json); do
+            dir="callers/${repo##*/}"
+            git clone -q --depth 1 "https://github.com/$repo.git" "$dir" || echo "::warning::$repo could not be cloned"
+            args+=(--callers "$dir")
+          done
+          mkdir -p sdk-diff
+          node ci/sdk-wrapper-param-diff.mjs --new new-sdk --sdk-repo game-sdk.git --report sdk-diff/report.md --json sdk-diff/report.json "${args[@]}" \
+            || printf '## SDK parameter diff\n\nNo result: the diff script stopped (exit %s); see the step log.\n' "$?" > sdk-diff/report.md
+          cat sdk-diff/report.md | head -c 900000 >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the diff report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-param-diff-${{ env.BRANCH }}-${{ env.BUILDID }}
+          path: sdk-diff
+          retention-days: 30
+          overwrite: true
