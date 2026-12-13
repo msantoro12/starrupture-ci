@@ -174,6 +174,19 @@ test('the server side compares the two newest server dumps and flags the mods pe
   assert.ok(!run(dir).includes('Server SDK parameter diff'), 'the client side is unchanged by server dumps');
 });
 
+test('the server side leaves out a mod with no Server configuration, and names it', (t) => {
+  const dir = setup(t, { server: [[100, OLD], [200, NEW]] });
+  const project = (mod, configs) => writeFileSync(join(dir, mod, `${mod}.vcxproj`), configs.map((c) => `<ProjectConfiguration Include="${c}|x64">`).join('\r\n'));
+  project('StarRupture-Plugin-Alpha', ['Client Release']);
+  project('StarRupture-Plugin-Beta', ['Client Release', 'Server Release']);
+  const md = run(dir, SERVER);
+  assert.ok(!md.includes('Alpha `'), md);
+  assert.match(md, /Client-only, so not scanned for the server \(no Server build configuration\): Alpha\./);
+  assert.match(md, /scanned: Beta\./);
+  assert.match(section(md, 'Same method name, class not named by that mod'), /Beta `own\.cpp:2`/);
+  assert.match(run(dir), /Alpha `src\/plugin\.cpp:2`/, 'the client side still reads it');
+});
+
 test('a server dump that is missing for this build is said, and later builds are left out', (t) => {
   const md = run(setup(t, { server: [[90, OLD], [100, NEW], [300, OLD]] }), SERVER);
   assert.match(md, /CL-90 to CL-100/);

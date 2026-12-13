@@ -715,8 +715,9 @@ jobs:
           path: new-sdk
 
       # The earlier dumps are in the Game SDK's history. The mods are the public ones in
-      # ci/plugin-names.json and the loader, at their default branches. A clone that fails is
-      # named in the report, never fatal.
+      # ci/plugin-names.json, the loader and the two server plugins that list leaves out (only
+      # this job reads them), at their default branches. A clone that fails is named in the report,
+      # never fatal.
       - name: Compare with the previous build's SDK
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -725,7 +726,7 @@ jobs:
         run: |
           git clone -q --bare https://github.com/StarRupture-ModLoader/StarRupture-Game-SDK.git game-sdk.git || echo '::warning::the Game SDK could not be cloned'
           args=()
-          for repo in StarRupture-ModLoader/StarRupture-ModLoader $(jq -r '.[] | (.Owner // "StarRupture-ModLoader") + "/" + .Repo' ci/plugin-names.json); do
+          for repo in StarRupture-ModLoader/StarRupture-ModLoader $(jq -r '.[] | (.Owner // "StarRupture-ModLoader") + "/" + .Repo' ci/plugin-names.json) StarRupture-ModLoader/StarRupture-Plugin-KeepTicking StarRupture-ModLoader/StarRupture-Plugin-ServerUtility; do
             dir="callers/${repo##*/}"
             git clone -q --depth 1 "https://github.com/$repo.git" "$dir" || echo "::warning::$repo could not be cloned"
             args+=(--callers "$dir")
@@ -736,9 +737,9 @@ jobs:
           node ci/sdk-wrapper-param-diff.mjs --side server --new new-sdk --sdk-repo game-sdk.git --report sdk-diff/report-server.md --json sdk-diff/report-server.json "${args[@]}" \
             || printf '## Server SDK parameter diff\n\nNo result: the diff script stopped (exit %s); see the step log.\n' "$?" > sdk-diff/report-server.md
           # A step summary holds 1 MiB; each report gets under half.
-          cat sdk-diff/report.md | head -c 500000 >> "$GITHUB_STEP_SUMMARY"
+          head -c 500000 sdk-diff/report.md >> "$GITHUB_STEP_SUMMARY"
           printf '\n' >> "$GITHUB_STEP_SUMMARY"
-          cat sdk-diff/report-server.md | head -c 500000 >> "$GITHUB_STEP_SUMMARY"
+          head -c 500000 sdk-diff/report-server.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the diff report
         if: ${{ !cancelled() }}

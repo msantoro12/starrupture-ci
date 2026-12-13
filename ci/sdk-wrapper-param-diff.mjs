@@ -13,6 +13,7 @@
 //             server side compares the Game SDK's two newest Server/SDK dumps up to the build of
 //             --new, and says so when neither is of that build.
 // --callers   one mod's sources; repeatable. A directory that is not there is listed as not scanned.
+//             The server side leaves out a mod whose projects have no Server configuration.
 //
 // Report only: the exit code is 0 whatever happens, and the report says what could not be done.
 
@@ -330,7 +331,14 @@ function renumberedEnums(da, db) {
 // Every source line of the mods that names one of the wanted functions, its params struct or a
 // wanted enum. Name matches only: the receiver's class is not checked. namesClass() says whether a
 // mod names a class anywhere, which sets apart the functions that only share a method name.
-function findCallers(dirs, functions, enums) {
+// A mod whose Visual Studio projects declare no Server configuration is never built for a server.
+// A mod with no project file is not known to be one, so it is scanned.
+function clientOnly(dir) {
+  const projects = filesUnder(dir, (p) => /\.vcxproj$/i.test(p));
+  return projects.length > 0 && !projects.some((p) => /<ProjectConfiguration Include="[^"]*Server/.test(p.text));
+}
+
+function findCallers(dirs, functions, enums, serverSide) {
   const wanted = new Map(); // method -> Set of class names
   for (const cpp of functions) {
     const [c, m] = cpp.split('::');
@@ -340,7 +348,7 @@ function findCallers(dirs, functions, enums) {
   const params = new Map(); // params struct name -> method
   for (const [method, classes] of wanted) for (const c of classes) params.set(`${c.slice(1)}_${method}`, method);
   const hits = { functions: new Map(), enums: new Map() };
-  const scanned = [], missing = [];
+  const scanned = [], missing = [], skipped = [];
   const sources = new Map(); // mod -> every capitalised name in its sources
   const hit = (map, key, where) => { if (!map.has(key)) map.set(key, []); map.get(key).push(where); };
   for (const dir of dirs) {
@@ -348,6 +356,7 @@ function findCallers(dirs, functions, enums) {
     const files = existsSync(dir) ? filesUnder(dir, (p) => /\.(cpp|h|hpp|inl)$/i.test(p)
       && !/(^|\/)(\.git|SDK|Game SDK|GameSDK|StarRupture SDK|StarRupture-ImGui|imgui|third_party|external|vendor)\//i.test(p)) : [];
     if (!files.length) { missing.push(mod); continue; }
+    if (serverSide && clientOnly(dir)) { skipped.push(mod); continue; }
     scanned.push(mod);
     sources.set(mod, new Set(files.flatMap((f) => f.text.replace(/\/\/.*$/gm, '').match(/\b[AU]?[A-Z]\w+/g) ?? [])));
     for (const f of files) {
@@ -366,7 +375,7 @@ function findCallers(dirs, functions, enums) {
     }
   }
   const namesClass = (mod, cls) => sources.get(mod).has(cls) || sources.get(mod).has(cls.slice(1));
-  return { hits, namesClass, scanned, missing };
+  return { hits, namesClass, scanned, missing, skipped };
 }
 
 const code = (s) => '`' + String(s).replace(/`/g, "'").replace(/\|/g, '\\|') + '`';
@@ -384,7 +393,7 @@ function describe(changes) {
   return list.slice(0, 4).map(code).join('<br>') + (list.length > 4 ? `<br>and ${list.length - 4} more` : '');
 }
 
-function diffDumps(da, db, callerDirs) {
+function diffDumps(da, db, callerDirs, serverSide) {
   const changed = [], removed = [];
   let common = 0, localsOnly = 0;
   for (const [key, a] of da.wrappers) {
@@ -399,7 +408,7 @@ function diffDumps(da, db, callerDirs) {
   }
   const added = [...db.wrappers.keys()].filter((k) => !da.wrappers.has(k)).length;
   const enums = renumberedEnums(da, db);
-  const { hits, namesClass, scanned, missing } = findCallers(callerDirs, [...changed, ...removed].map((c) => c.cpp), new Set(enums.map((e) => e.name)));
+  const { hits, namesClass, scanned, missing, skipped } = findCallers(callerDirs, [...changed, ...removed].map((c) => c.cpp), new Set(enums.map((e) => e.name)), serverSide);
   for (const c of [...changed, ...removed]) {
     const [cls, method] = c.cpp.split('::');
     c.namedIn = (hits.functions.get(method) ?? []).map((w) => ({ ...w, classNamed: namesClass(w.mod, cls) }))
@@ -407,7 +416,7 @@ function diffDumps(da, db, callerDirs) {
     c.classNamed = c.namedIn.some((w) => w.classNamed);
   }
   for (const e of enums) e.namedIn = hits.enums.get(e.name) ?? [];
-  return { common, added, localsOnly, changed, removed, enums, scanned, missing };
+  return { common, added, localsOnly, changed, removed, enums, scanned, missing, skipped };
 }
 
 function render(d, previous, cl, problems, server) {
@@ -438,6 +447,7 @@ function render(d, previous, cl, problems, server) {
   md.push('### Limits', '',
     '- A flag is a name match in the source: the receiver class is not checked, and a call made some other way is missed. A call to an inherited function can sit in the name-only table.',
     `- Only the public default branches of these were scanned: ${d.scanned.join(', ') || 'none'}. Private mods and unreleased branches are not covered.`,
+    ...(d.skipped.length ? [`- Client-only, so not scanned for the server (no Server build configuration): ${d.skipped.join(', ')}.`] : []),
     server ? '- The server dumps are the ones committed to the Game SDK. This pipeline makes none, so a build is compared only once its server dump is there.'
       : '- Client SDK only: the server SDK has its own report.',
     '- It compares declarations. The same types and sizes do not prove the game still does the same thing.');
@@ -489,7 +499,7 @@ function main(argv) {
       db = parseDump(filesUnder(join(opt.dir, 'SDK'), (p) => DUMP_FILE.test(p)));
     }
     const problems = [...da.problems.map((p) => `CL-${previous.cl}: ${p}`), ...db.problems.map((p) => `CL-${cl}: ${p}`)];
-    const d = diffDumps(da, db, opt.callers);
+    const d = diffDumps(da, db, opt.callers, !!server);
     const report = render(d, previous, cl, problems, server);
     writeFileSync(reportPath, report);
     if (opt.json) writeFileSync(opt.json, JSON.stringify({ previous, cl, ...(server ? { server } : {}), problems, ...d }, null, 1));
