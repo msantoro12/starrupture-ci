@@ -68,7 +68,7 @@ const write = (root, files, cl) => {
 };
 
 // A scratch directory: a Game SDK repository with one commit per entry of `history`, the new dump and two mods.
-function setup(t, { history = [[100, OLD]], cl = 200, next = NEW } = {}) {
+function setup(t, { history = [[100, OLD]], cl = 200, next = NEW, server = [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'sr-param-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(dir, 'game-sdk');
@@ -80,6 +80,12 @@ function setup(t, { history = [[100, OLD]], cl = 200, next = NEW } = {}) {
     write(join(repo, 'Client'), dumpFiles(dump), n);
     git('add', '-A');
     git('commit', '-q', '-m', `CL-${n}`, '--allow-empty');
+  }
+  for (const [n, dump] of server) {
+    rmSync(join(repo, 'Server'), { recursive: true, force: true });
+    write(join(repo, 'Server'), dumpFiles(dump), n);
+    git('add', '-A');
+    git('commit', '-q', '-m', `server CL-${n}`, '--allow-empty');
   }
   if (next) write(join(dir, 'new'), dumpFiles(next), cl);
   mkdirSync(join(dir, 'StarRupture-Plugin-Alpha', 'src'), { recursive: true });
@@ -153,4 +159,38 @@ test('a dump it cannot read fully is called incomplete, and a mod that is missin
   const md = run(dir, ['--callers', join(dir, 'StarRupture-Plugin-Gamma')]);
   assert.match(md, /INCOMPLETE/);
   assert.match(md, /Sources not scanned: Gamma\./);
+});
+
+const SERVER = ['--side', 'server'];
+
+test('the server side compares the two newest server dumps and flags the mods per class', (t) => {
+  const dir = setup(t, { server: [[100, OLD], [200, NEW]] });
+  const md = run(dir, SERVER);
+  assert.match(md, /## Server SDK parameter diff: CL-100 to CL-200/);
+  assert.ok(!/says nothing about|INCOMPLETE/.test(md), md);
+  assert.match(section(md, 'Changed or removed functions our mods call'), /UThing::SetCount/);
+  assert.match(md, /This pipeline makes none/);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).server.runCl, 200);
+  assert.ok(!run(dir).includes('Server SDK parameter diff'), 'the client side is unchanged by server dumps');
+});
+
+test('a server dump that is missing for this build is said, and later builds are left out', (t) => {
+  const md = run(setup(t, { server: [[90, OLD], [100, NEW], [300, OLD]] }), SERVER);
+  assert.match(md, /CL-90 to CL-100/);
+  assert.match(md, /holds no server dump of CL-200, this run's client build/);
+});
+
+test('with no new client dump the server side still compares, and says the build is not known', (t) => {
+  const md = run(setup(t, { next: null, server: [[100, OLD], [200, NEW]] }), SERVER);
+  assert.match(md, /CL-100 to CL-200/);
+  assert.match(md, /build number could not be read/);
+});
+
+test('the server side says so, and exits 0, when there is no previous server dump or it fails', (t) => {
+  assert.match(run(setup(t), SERVER), /## Server SDK parameter diff\n\nNo result: the Game SDK holds no server dump of CL-200 or an earlier build/);
+  assert.match(run(setup(t, { server: [[200, NEW]] }), SERVER), /holds no previous server dump: CL-200 is the oldest/);
+  const noRepo = setup(t);
+  rmSync(join(noRepo, 'game-sdk'), { recursive: true, force: true });
+  assert.match(run(noRepo, SERVER), /## Server SDK parameter diff\n\nNo result: the diff script failed\./);
+  assert.match(run(setup(t), ['--side', 'both']), /No result: the diff script failed\. unknown side both/);
 });

@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// Compare every generated function wrapper and enum of a new client SDK dump with the previous
+// Compare every generated function wrapper and enum of a new SDK dump with the previous
 // game build's dump, and write a report that flags what our public mods name. A plugin compiled
 // against the older dump passes ProcessEvent a parameter buffer with the older layout, and an
 // enum read as a number keeps the older numbering.
 //
-//   node ci/sdk-wrapper-param-diff.mjs --new DIR --sdk-repo DIR --report FILE [--json FILE] [--callers DIR]...
+//   node ci/sdk-wrapper-param-diff.mjs --new DIR --sdk-repo DIR --report FILE [--json FILE] [--callers DIR]... [--side server]
 //
-// --new       the new dump: DIR/SDK/ and DIR/build_cl.txt.
+// --new       the new client dump: DIR/SDK/ and DIR/build_cl.txt.
 // --sdk-repo  a git clone of the Game SDK. The previous dump is Client/SDK at the newest commit of
 //             the highest build number (Client/build_cl.txt) below the new one. Nothing is checked out.
+// --side      client (the default) or server. No server dump is made with the client one, so the
+//             server side compares the Game SDK's two newest Server/SDK dumps up to the build of
+//             --new, and says so when neither is of that build.
 // --callers   one mod's sources; repeatable. A directory that is not there is listed as not scanned.
 //
 // Report only: the exit code is 0 whatever happens, and the report says what could not be done.
@@ -24,8 +27,8 @@ const clean = (text) => text.replace(/^\uFEFF/, '').replace(/\r/g, '');
 const DUMP_FILE = /_(functions\.cpp|parameters\.hpp|structs\.hpp|classes\.hpp)$/;
 
 // The dump files of a commit, read from git objects.
-function filesAt(repo, ref) {
-  const entries = git(repo, ['ls-tree', '-r', '-z', ref, '--', 'Client/SDK']).toString('utf8').split('\0').filter(Boolean)
+function filesAt(repo, ref, tree) {
+  const entries = git(repo, ['ls-tree', '-r', '-z', ref, '--', `${tree}/SDK`]).toString('utf8').split('\0').filter(Boolean)
     .map((l) => { const [meta, path] = l.split('\t'); return { sha: meta.split(' ')[2], path }; })
     .filter((e) => DUMP_FILE.test(e.path));
   if (!entries.length) return [];
@@ -49,12 +52,12 @@ function filesUnder(dir, filter) {
     .map((path) => ({ path, text: clean(readFileSync(join(dir, path), 'utf8')) }));
 }
 
-// The newest commit of the highest client build below `cl`, or null.
-function previousDump(repo, cl) {
+// The newest commit of the highest build of one tree (Client or Server) below `cl`, or null.
+function previousDump(repo, cl, tree) {
   let best = null;
-  for (const sha of git(repo, ['log', '--format=%H', 'HEAD', '--', 'Client']).toString().split('\n').filter(Boolean)) {
+  for (const sha of git(repo, ['log', '--format=%H', 'HEAD', '--', tree]).toString().split('\n').filter(Boolean)) {
     let n;
-    try { n = Number(git(repo, ['show', `${sha}:Client/build_cl.txt`]).toString().trim() || NaN); } catch { continue; }
+    try { n = Number(git(repo, ['show', `${sha}:${tree}/build_cl.txt`]).toString().replace(/^\uFEFF/, '').trim() || NaN); } catch { continue; }
     if (n < cl && (!best || n > best.cl)) best = { sha, cl: n };
   }
   return best;
@@ -407,15 +410,19 @@ function diffDumps(da, db, callerDirs) {
   return { common, added, localsOnly, changed, removed, enums, scanned, missing };
 }
 
-function render(d, previous, cl, problems) {
+function render(d, previous, cl, problems, server) {
   const flagged = [...d.changed, ...d.removed.map((r) => ({ ...r, class: 'removed', changes: [] }))].filter((c) => c.namedIn.length);
   const flaggedEnums = d.enums.filter((e) => e.namedIn.length);
   const what = (c) => c.class === 'removed' ? 'the function is not in the new dump' : `${c.overflow ? `**${c.overflow}**<br>` : ''}${describe(c.changes)}`;
   const moved = (e) => e.moved.slice(0, 6).map((m) => code(`${m.value} ${m.from}->${m.to}`)).join(', ') + (e.moved.length > 6 ? ` and ${e.moved.length - 6} more` : '');
   const likely = flagged.filter((c) => c.classNamed);
   const nameOnly = flagged.filter((c) => !c.classNamed);
-  const md = [`## SDK parameter diff: CL-${previous.cl} to CL-${cl}`, '',
-    `Report only, nothing in this run depends on it. Previous dump: Game SDK commit ${code(previous.sha.slice(0, 8))}; new dump: this run's. Client SDK.`, ''];
+  const commit = (dump) => `Game SDK commit ${code(dump.sha.slice(0, 8))}`;
+  const md = [`## ${server ? 'Server ' : ''}SDK parameter diff: CL-${previous.cl} to CL-${cl}`, '',
+    `Report only, nothing in this run depends on it. Previous dump: ${commit(previous)}; new dump: ${server ? `${commit(server.latest)}. Server SDK.` : "this run's. Client SDK."}`, ''];
+  if (server && server.runCl !== cl) md.push(server.runCl
+    ? `**The Game SDK holds no server dump of CL-${server.runCl}, this run's client build. The builds compared here are earlier ones, so this says nothing about CL-${server.runCl}.**`
+    : "**This run's build number could not be read; these are the two newest server dumps in the Game SDK.**", '');
   if (problems.length) md.push(`**INCOMPLETE: the dumps were not fully read (${problems.length} problems), so a change can be missing below.**`, '', ...problems.slice(0, 10).map((p) => `- ${code(p)}`), '');
   if (d.missing.length) md.push(`**Sources not scanned: ${d.missing.join(', ')}. Their calls are not flagged below.**`, '');
   md.push(`Functions: ${d.common} in both, ${d.changed.length} with changed parameters or flags, ${d.removed.length} removed, ${d.added} added (${d.localsOnly} more differ in Blueprint locals only). Renumbered enums: ${d.enums.length}.`,
@@ -431,43 +438,61 @@ function render(d, previous, cl, problems) {
   md.push('### Limits', '',
     '- A flag is a name match in the source: the receiver class is not checked, and a call made some other way is missed. A call to an inherited function can sit in the name-only table.',
     `- Only the public default branches of these were scanned: ${d.scanned.join(', ') || 'none'}. Private mods and unreleased branches are not covered.`,
-    '- Client SDK only: this pipeline dumps no server SDK.',
+    server ? '- The server dumps are the ones committed to the Game SDK. This pipeline makes none, so a build is compared only once its server dump is there.'
+      : '- Client SDK only: the server SDK has its own report.',
     '- It compares declarations. The same types and sizes do not prove the game still does the same thing.');
   return md.join('\n') + '\n';
 }
 
 function options(argv) {
   const opt = { callers: [] };
-  const names = { '--new': 'dir', '--sdk-repo': 'repo', '--report': 'report', '--json': 'json' };
+  const names = { '--new': 'dir', '--sdk-repo': 'repo', '--report': 'report', '--json': 'json', '--side': 'side' };
   for (let i = 0; i < argv.length; i += 2) {
     if (argv[i] === '--callers') opt.callers.push(argv[i + 1]);
     else if (names[argv[i]]) opt[names[argv[i]]] = argv[i + 1];
     else throw new Error(`unknown argument ${argv[i]}`);
   }
+  if (!['client', 'server'].includes(opt.side ?? 'client')) throw new Error(`unknown side ${opt.side}`);
   return opt;
 }
 
 function main(argv) {
   let reportPath = argv[argv.indexOf('--report') + 1];
+  const title = argv[argv.indexOf('--side') + 1] === 'server' ? 'Server SDK' : 'SDK';
   const say = (text) => {
-    const report = `## SDK parameter diff\n\n${text}\n`;
+    const report = `## ${title} parameter diff\n\n${text}\n`;
     writeFileSync(reportPath, report);
     console.log(report);
   };
   try {
     const opt = options(argv);
     const clFile = join(opt.dir, 'build_cl.txt');
-    const cl = existsSync(clFile) ? clean(readFileSync(clFile, 'utf8')).trim() : '';
-    if (!/^\d+$/.test(cl) || !existsSync(join(opt.dir, 'SDK'))) return say('No result: this run has no new dump to compare (no SDK folder or build number).');
-    const previous = previousDump(opt.repo, Number(cl));
-    if (!previous) return say(`No result: the Game SDK holds no client dump of a build before CL-${cl}.`);
-    const da = parseDump(filesAt(opt.repo, previous.sha));
-    const db = parseDump(filesUnder(join(opt.dir, 'SDK'), (p) => DUMP_FILE.test(p)));
+    const read = existsSync(clFile) ? clean(readFileSync(clFile, 'utf8')).trim() : '';
+    const runCl = /^\d+$/.test(read) ? Number(read) : null;
+    const dumpAt = (dump, tree) => parseDump(filesAt(opt.repo, dump.sha, tree));
+    let cl, previous, da, db, server;
+    if (opt.side === 'server') {
+      const latest = previousDump(opt.repo, runCl === null ? Infinity : runCl + 1, 'Server');
+      if (!latest) return say(`No result: the Game SDK holds no server dump${runCl === null ? '' : ` of CL-${runCl} or an earlier build`}.`);
+      previous = previousDump(opt.repo, latest.cl, 'Server');
+      if (!previous) return say(`No result: the Game SDK holds no previous server dump: CL-${latest.cl} is the oldest there is.`);
+      cl = latest.cl;
+      server = { latest, runCl };
+      da = dumpAt(previous, 'Server');
+      db = dumpAt(latest, 'Server');
+    } else {
+      if (runCl === null || !existsSync(join(opt.dir, 'SDK'))) return say('No result: this run has no new dump to compare (no SDK folder or build number).');
+      cl = runCl;
+      previous = previousDump(opt.repo, cl, 'Client');
+      if (!previous) return say(`No result: the Game SDK holds no client dump of a build before CL-${cl}.`);
+      da = dumpAt(previous, 'Client');
+      db = parseDump(filesUnder(join(opt.dir, 'SDK'), (p) => DUMP_FILE.test(p)));
+    }
     const problems = [...da.problems.map((p) => `CL-${previous.cl}: ${p}`), ...db.problems.map((p) => `CL-${cl}: ${p}`)];
     const d = diffDumps(da, db, opt.callers);
-    const report = render(d, previous, cl, problems);
+    const report = render(d, previous, cl, problems, server);
     writeFileSync(reportPath, report);
-    if (opt.json) writeFileSync(opt.json, JSON.stringify({ previous, cl: Number(cl), problems, ...d }, null, 1));
+    if (opt.json) writeFileSync(opt.json, JSON.stringify({ previous, cl, ...(server ? { server } : {}), problems, ...d }, null, 1));
     console.log(report);
   } catch (e) {
     say(`No result: the diff script failed. ${String(e.message).split('\n')[0]}`);

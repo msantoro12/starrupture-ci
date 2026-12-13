@@ -60,7 +60,7 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 #                     (ends in CL-<n>); ci/data/dump-usmap.ps1 copies both while the game is still up,
 #                     before the Steam login is removed. A missing or empty CppSDK fails the run.
 #   artifact sr-param-diff-<branch>-<buildid>, kept 30 days (report.md and report.json of the
-#     sdk-diff job; report only)
+#     sdk-diff job, and report-server.md and report-server.json for the server SDK; report only)
 #   Artifacts of a public repository can be downloaded by any signed-in GitHub user.
 #
 # FLOW
@@ -686,7 +686,8 @@ jobs:
           if ($status -ne 'ok' -and $env:CANCELLED -ne 'true') { Write-Host "::error title=Data extract::status '$status'. $reason"; exit 1 }
 
   # Report only: what the new client SDK changed against the previous build's (function parameters
-  # and enum numbers), and which of it our public mods name. continue-on-error, on the job and the
+  # and enum numbers), and which of it our public mods name; the same for the server SDK, from the
+  # server dumps committed to the Game SDK (this run makes none). continue-on-error, on the job and the
   # step, keeps it from failing or gating the run. No environment, no secret: it reads public
   # sources and the SDK artifact of this run, and builds nothing.
   sdk-diff:
@@ -732,7 +733,12 @@ jobs:
           mkdir -p sdk-diff
           node ci/sdk-wrapper-param-diff.mjs --new new-sdk --sdk-repo game-sdk.git --report sdk-diff/report.md --json sdk-diff/report.json "${args[@]}" \
             || printf '## SDK parameter diff\n\nNo result: the diff script stopped (exit %s); see the step log.\n' "$?" > sdk-diff/report.md
-          cat sdk-diff/report.md | head -c 900000 >> "$GITHUB_STEP_SUMMARY"
+          node ci/sdk-wrapper-param-diff.mjs --side server --new new-sdk --sdk-repo game-sdk.git --report sdk-diff/report-server.md --json sdk-diff/report-server.json "${args[@]}" \
+            || printf '## Server SDK parameter diff\n\nNo result: the diff script stopped (exit %s); see the step log.\n' "$?" > sdk-diff/report-server.md
+          # A step summary holds 1 MiB; each report gets under half.
+          cat sdk-diff/report.md | head -c 500000 >> "$GITHUB_STEP_SUMMARY"
+          printf '\n' >> "$GITHUB_STEP_SUMMARY"
+          cat sdk-diff/report-server.md | head -c 500000 >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the diff report
         if: ${{ !cancelled() }}

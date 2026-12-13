@@ -490,7 +490,13 @@ test('the parameter diff reads the public mods of the catalog list and always wr
   assert.match(diffJob, /StarRupture-ModLoader\/StarRupture-ModLoader \$\(jq -r '[^']*' ci\/plugin-names\.json\)/);
   assert.match(diffJob, /node ci\/sdk-wrapper-param-diff\.mjs --new new-sdk --sdk-repo game-sdk\.git --report sdk-diff\/report\.md/);
   assert.match(diffJob, /\|\| printf '## SDK parameter diff\\n\\nNo result: the diff script stopped/);
-  assert.match(diffJob, /cat sdk-diff\/report\.md \| head -c 900000 >> "\$GITHUB_STEP_SUMMARY"/);
+  assert.match(diffJob, /cat sdk-diff\/report\.md \| head -c 500000 >> "\$GITHUB_STEP_SUMMARY"/);
+});
+
+test('the server parameter diff runs on the same clone and mods, and always writes its own report', () => {
+  assert.match(diffJob, /node ci\/sdk-wrapper-param-diff\.mjs --side server --new new-sdk --sdk-repo game-sdk\.git --report sdk-diff\/report-server\.md --json sdk-diff\/report-server\.json "\$\{args\[@\]\}"/);
+  assert.match(diffJob, /\|\| printf '## Server SDK parameter diff\\n\\nNo result: the diff script stopped[^\n]*> sdk-diff\/report-server\.md/);
+  assert.match(diffJob, /cat sdk-diff\/report-server\.md \| head -c 500000 >> "\$GITHUB_STEP_SUMMARY"/);
 });
 
 test('the comments do not call planner main reviewed', () => {
