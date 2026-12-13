@@ -88,7 +88,7 @@ function structBody(block, where, problems) {
       const [, type, name, dim, bits, off, size, flags] = m;
       if (/^(Pad_|BitPad_)/.test(name)) continue;
       const bit = /BitIndex: (0x[0-9A-F]+)/.exec(flags);
-      s.members.push({ name, type: type.trim() + dim + (bits ? ' :1' : ''), offset: parseInt(off, 16), size: parseInt(size, 16), bit: bit ? bit[1] : null, flags: flags.split(', ').join(', ') });
+      s.members.push({ name, type: type.trim() + dim + (bits ? ' :1' : ''), offset: parseInt(off, 16), size: parseInt(size, 16), bit: bit ? bit[1] : null, flags });
     } else if (line.includes(';')) {
       problems.push(`${where}: unparsed member line: ${line.trim()}`);
     }
@@ -99,7 +99,7 @@ function structBody(block, where, problems) {
 function parseDump(files) {
   const dump = {
     wrappers: new Map(), types: new Map(), enums: new Map(), problems: [],
-    cov: { functionFiles: 0, headers: 0, processEventCalls: 0, wrappers: 0, paramStructs: 0, paramAsserts: 0, wrappersWithParams: 0, orphanParamStructs: 0, borrowedParamStructs: 0, repeatedFunctions: 0, members: 0 },
+    cov: { headers: 0, processEventCalls: 0, wrappers: 0, paramStructs: 0, paramAsserts: 0 },
   };
   const params = new Map(); // "<package file>|<struct name>" -> struct
   const byFull = new Map(); // "Package.Class.Function" -> struct
@@ -110,7 +110,7 @@ function parseDump(files) {
       for (const b of blocks(f.text, /^\/\/ (\w*Function) (.+)$/)) {
         const s = structBody(b, `${f.path} ${b.name}`, dump.problems);
         if (!s.name) { dump.problems.push(`${f.path} ${b.name}: no struct after header`); continue; }
-        s.full = b.name; s.kind = b.kind; s.file = f.path; s.used = false;
+        s.full = b.name; s.file = f.path;
         params.set(`${pkg}|${s.name}`, s);
         // Interface functions are repeated on every implementing class; their struct lives
         // with the interface's package, so it is also found by the function's full name.
@@ -138,11 +138,9 @@ function parseDump(files) {
       }
     }
   }
-  const seenFull = new Set();
   for (const f of files) {
     if (!f.path.endsWith('_functions.cpp')) continue;
     const pkg = f.path.split('/').pop().replace(/_functions\.cpp$/, '');
-    dump.cov.functionFiles++;
     dump.cov.processEventCalls += (f.text.match(/(?:->|::)ProcessEvent\(/g) ?? []).length;
     for (const b of blocks(f.text, /^\/\/ (Function) (.+)$/)) {
       dump.cov.headers++;
@@ -165,35 +163,27 @@ function parseDump(files) {
           // Two assets with one class name: the generator emits one struct and both wrappers
           // name it, so take what the compiler would take, if there is exactly one.
           const same = [...params.values()].filter((p) => p.name === used[1]);
-          if (same.length === 1) { ps = same[0]; borrowed = true; dump.cov.borrowedParamStructs++; }
+          if (same.length === 1) { ps = same[0]; borrowed = true; }
         }
         if (!ps) { dump.problems.push(`${f.path} ${b.name}: params struct ${used[1]} not found`); continue; }
-        ps.used = true;
         if (!borrowed && ps.full !== b.name) dump.problems.push(`${f.path} ${b.name}: params struct header says ${ps.full}`);
         if (ps.size === null) dump.problems.push(`${ps.file} ${ps.full}: no size`);
-        dump.cov.wrappersWithParams++;
-        dump.cov.members += ps.members.length;
       } else if (!/ProcessEvent\(Func, nullptr\)/.test(body)) {
         dump.problems.push(`${f.path} ${b.name}: unknown parameter form`);
       }
       const w = {
-        full: b.name, cpp: `${m[2]}::${m[3]}`, cls: m[2], method: m[3], file: f.path,
+        full: b.name, cpp: `${m[2]}::${m[3]}`,
         returns: m[1].replace(/^static\s+/, ''), args: m[4], isConst: !!m[5],
         flags: flagLine.slice(4, flagLine.lastIndexOf(')')).split(', '),
         size: ps ? ps.size : 0, align: ps ? ps.align : null, members: ps ? ps.members : [],
-        lookup: /FindFunctionChecked/.test(body) ? 'FindFunctionChecked' : /GetStaticFunction/.test(body) ? 'GetStaticFunction' : 'GetFunction',
       };
       // One game function can have several wrappers (interface copies), so the C++ name is part of the key.
       const key = `${w.full} [${w.cpp}]`;
-      if (seenFull.has(w.full)) dump.cov.repeatedFunctions++;
-      seenFull.add(w.full);
       if (dump.wrappers.has(key)) dump.problems.push(`${f.path} ${b.name}: duplicate key ${key}`);
       dump.wrappers.set(key, w);
       dump.cov.wrappers++;
     }
   }
-  dump.orphans = [...params.values()].filter((p) => !p.used).map((p) => `${p.kind} ${p.full}`);
-  dump.cov.orphanParamStructs = dump.orphans.length;
   const c = dump.cov;
   if (!c.wrappers) dump.problems.push('coverage: no function wrapper was read');
   if (!dump.enums.size) dump.problems.push('coverage: no enum was read');
@@ -335,8 +325,8 @@ function renumberedEnums(da, db) {
 }
 
 // Every source line of the mods that names one of the wanted functions, its params struct or a
-// wanted enum. Name matches only: the receiver's class is not checked, so a hit also says whether
-// that mod names the function's class anywhere.
+// wanted enum. Name matches only: the receiver's class is not checked. namesClass() says whether a
+// mod names a class anywhere, which sets apart the functions that only share a method name.
 function findCallers(dirs, functions, enums) {
   const wanted = new Map(); // method -> Set of class names
   for (const cpp of functions) {
@@ -348,6 +338,7 @@ function findCallers(dirs, functions, enums) {
   for (const [method, classes] of wanted) for (const c of classes) params.set(`${c.slice(1)}_${method}`, method);
   const hits = { functions: new Map(), enums: new Map() };
   const scanned = [], missing = [];
+  const sources = new Map(); // mod -> every capitalised name in its sources
   const hit = (map, key, where) => { if (!map.has(key)) map.set(key, []); map.get(key).push(where); };
   for (const dir of dirs) {
     const mod = basename(dir).replace(/^StarRupture-(Plugin-)?/, '');
@@ -355,8 +346,7 @@ function findCallers(dirs, functions, enums) {
       && !/(^|\/)(\.git|SDK|Game SDK|GameSDK|StarRupture SDK|StarRupture-ImGui|imgui|third_party|external|vendor)\//i.test(p)) : [];
     if (!files.length) { missing.push(mod); continue; }
     scanned.push(mod);
-    const names = new Set(files.flatMap((f) => f.text.replace(/\/\/.*$/gm, '').match(/\b[AU]?[A-Z]\w+/g) ?? []));
-    const at = (method, file, line) => ({ mod, file, line, classNamed: [...wanted.get(method)].some((c) => names.has(c) || names.has(c.slice(1))) });
+    sources.set(mod, new Set(files.flatMap((f) => f.text.replace(/\/\/.*$/gm, '').match(/\b[AU]?[A-Z]\w+/g) ?? [])));
     for (const f of files) {
       f.text.split('\n').forEach((line, i) => {
         const code = line.replace(/\/\/.*$/, '');
@@ -367,12 +357,13 @@ function findCallers(dirs, functions, enums) {
         for (const m of code.matchAll(/GetFunction\(\s*"(\w+)"\s*,\s*"(\w+)"/g)) if (wanted.has(m[2])) found.add(m[2]);
         for (const m of code.matchAll(/(?:STR|TEXT|L)\(?\s*"(\w+)"/g)) if (wanted.has(m[1])) found.add(m[1]);
         for (const m of code.matchAll(/Params::(\w+)/g)) if (params.has(m[1])) found.add(params.get(m[1]));
-        for (const method of found) hit(hits.functions, method, at(method, f.path, i + 1));
+        for (const method of found) hit(hits.functions, method, { mod, file: f.path, line: i + 1 });
         for (const name of new Set(code.match(/\bE\w+/g) ?? [])) if (enums.has(name)) hit(hits.enums, name, { mod, file: f.path, line: i + 1 });
       });
     }
   }
-  return { hits, scanned, missing };
+  const namesClass = (mod, cls) => sources.get(mod).has(cls) || sources.get(mod).has(cls.slice(1));
+  return { hits, namesClass, scanned, missing };
 }
 
 const code = (s) => '`' + String(s).replace(/`/g, "'").replace(/\|/g, '\\|') + '`';
@@ -390,7 +381,7 @@ function describe(changes) {
   return list.slice(0, 4).map(code).join('<br>') + (list.length > 4 ? `<br>and ${list.length - 4} more` : '');
 }
 
-export function diffDumps(da, db, callerDirs) {
+function diffDumps(da, db, callerDirs) {
   const changed = [], removed = [];
   let common = 0, localsOnly = 0;
   for (const [key, a] of da.wrappers) {
@@ -405,9 +396,11 @@ export function diffDumps(da, db, callerDirs) {
   }
   const added = [...db.wrappers.keys()].filter((k) => !da.wrappers.has(k)).length;
   const enums = renumberedEnums(da, db);
-  const { hits, scanned, missing } = findCallers(callerDirs, [...changed, ...removed].map((c) => c.cpp), new Set(enums.map((e) => e.name)));
+  const { hits, namesClass, scanned, missing } = findCallers(callerDirs, [...changed, ...removed].map((c) => c.cpp), new Set(enums.map((e) => e.name)));
   for (const c of [...changed, ...removed]) {
-    c.namedIn = [...(hits.functions.get(c.cpp.split('::')[1]) ?? [])].sort((x, y) => y.classNamed - x.classNamed);
+    const [cls, method] = c.cpp.split('::');
+    c.namedIn = (hits.functions.get(method) ?? []).map((w) => ({ ...w, classNamed: namesClass(w.mod, cls) }))
+      .sort((x, y) => y.classNamed - x.classNamed);
     c.classNamed = c.namedIn.some((w) => w.classNamed);
   }
   for (const e of enums) e.namedIn = hits.enums.get(e.name) ?? [];

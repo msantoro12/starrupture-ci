@@ -13,29 +13,29 @@ import { fileURLToPath } from 'node:url';
 const script = join(dirname(fileURLToPath(import.meta.url)), 'sdk-wrapper-param-diff.mjs');
 const hex = (n, w = 4) => `0x${n.toString(16).toUpperCase().padStart(w, '0')}`;
 
-// functions: [name, [[type, member, offset, size]], paramsSize]; kind: the Building ID numbers.
+// functions: [name, [[type, member, offset, size]], paramsSize, class = 'Thing']; ids: the Building ID numbers.
 function dumpFiles({ functions, ids }) {
-  const wrappers = functions.map(([name]) => `// Function Game.Thing.${name}
+  const wrappers = functions.map(([name, , , cls = 'Thing']) => `// Function Game.${cls}.${name}
 // (Native, Public)
 
-void UThing::${name}(int32 Value)
+void U${cls}::${name}(int32 Value)
 {
 	static class UFunction* Func = nullptr;
 
-	Params::Thing_${name} Parms{};
+	Params::${cls}_${name} Parms{};
 
 	UObject::ProcessEvent(Func, &Parms);
 }
 
 `).join('');
-  const params = functions.map(([name, members, size]) => `// Function Game.Thing.${name}
+  const params = functions.map(([name, members, size, cls = 'Thing']) => `// Function Game.${cls}.${name}
 // ${hex(size)} (${hex(size)} - 0x0000)
-struct Thing_${name} final
+struct ${cls}_${name} final
 {
 public:
 ${members.map(([type, member, offset, bytes]) => `\t${type}     ${member};     // ${hex(offset)}(${hex(bytes)})(Parm, NativeAccessSpecifierPublic)`).join('\n')}
 };
-DUMPER7_ASSERTS_Thing_${name};
+DUMPER7_ASSERTS_${cls}_${name};
 
 `).join('');
   const enums = `// Enum Game.EBuildingID
@@ -120,6 +120,17 @@ test('a shared method name is set apart, and a mod\'s own method of that name is
   assert.match(shared, /UThing::Tick/);
   assert.match(shared, /Beta `own\.cpp:2`/);
   assert.ok(!shared.includes('own.cpp:1'), shared);
+});
+
+test('of two classes with a changed method of one name, only the one a mod names counts as called', (t) => {
+  const both = (members, size) => ({ functions: ['Thing', 'Other'].map((cls) => ['SetCount', members, size, cls]), ids: OLD.ids });
+  const dir = setup(t, { history: [[100, both([['int32', 'Count', 0, 4]], 4)]], next: both([['float', 'Count', 0, 4]], 4) });
+  const md = run(dir);
+  const called = section(md, 'Changed or removed functions our mods call');
+  assert.match(called, /UThing::SetCount/);
+  assert.ok(!called.includes('UOther::'), called);
+  assert.match(section(md, 'Same method name, class not named by that mod'), /UOther::SetCount/);
+  assert.match(md, /1 changed or removed functions they call, 1 more/);
 });
 
 test('the previous dump is the highest build below the new one', (t) => {
