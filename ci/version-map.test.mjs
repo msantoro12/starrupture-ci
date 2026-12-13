@@ -1356,6 +1356,8 @@ test('the committed held list reads, and holds the server-published class map ke
   assert.ok(h.client.has('TClassMap<EClassRepNodeMapping>::Map') && !h.server.has('TClassMap<EClassRepNodeMapping>::Map'));
   assert.ok(h.client.has('FCrHelperSnapState') && h.server.has('FCrHelperSnapState'));
   for (const key of ['AActor::bAlwaysRelevant', 'APlayerController::PlayerState', 'UObject::ClassPrivate']) assert.ok(!h.client.has(key) && !h.server.has(key), key);
+  for (const key of ['UCrMassBuildingSpawnerSubsystem::LastSpawnFrame', 'UMassVisualizationComponent::FindOrAddVisualDesc',
+    'UCrMassBuildingRepresentationSubsystem::RegisterPillarNavigation']) assert.ok(!h.client.has(key) && !h.server.has(key), key);
 });
 
 test('parseHeld refuses a space outside <...>: a mistyped suffix would hold nothing', () => {

@@ -1401,7 +1401,7 @@ rows and four function rows, with three keys not placed and one row not for the 
    server build whose scan did not find one of the global rows stops here. The scanner is the loader ref's
    own `tools/AobScan` (`scanner_ref` is blank by default, as in the client check). `export-feed --server` cuts the unsigned file and `published-base.mjs
    preserve` checks it keeps every published line. `decide.mjs identity --repo ModLoaderServer` checks the CL is not
-   served yet and the file changes what is served for it (skipped in a rehearsal). The chain's seq is made here, above
+   served yet and the file changes what is served for it (skipped in a rehearsal). When the published file already holds the CL and the new file changes nothing for it, `server-map` ends green with nothing signed (`--allow-nothing-to-write 1`; `server-publish` and the row alert skip); any other identity reason fails it. The chain's seq is made here, above
    the published server file's own last seq (the client's seq is not used), and the file is signed once with the TEST
    key (k1, secret `VMAP_SIGN_KEY_TEST`) as a dry run, after `server-publish-gate.mjs` has judged the file (one
    build, address-only rows, the required rows; `VERSION-MAP.md`, "The publish gate"). Artifact `server-map-<build id>`.
