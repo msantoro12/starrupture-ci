@@ -30,7 +30,10 @@ const buildAt = jobs.indexOf('\n  build:\n');
 const extractAt = jobs.indexOf('\n  extract:\n');
 assert.ok(buildAt >= 0 && extractAt > buildAt, 'the workflow has a build job, then an extract job');
 const buildJob = jobs.slice(buildAt, extractAt);
-const extractJob = jobs.slice(extractAt);
+const diffAt = jobs.indexOf('\n  sdk-diff:\n');
+assert.ok(diffAt > extractAt, 'the parameter diff job comes after the extract job');
+const extractJob = jobs.slice(extractAt, diffAt);
+const diffJob = jobs.slice(diffAt);
 
 test('the client rig workflow never passes -PayloadScript', () => {
   assert.ok(!/-Payload/i.test(rig), 'sr-client-rig.yml must not pass -PayloadScript (or an abbreviation of it)');
@@ -472,6 +475,22 @@ test('the SDK step comments out the unbuildable asserts before the gate and the 
   assert.ok(find.indexOf('sdk-asserts.mjs') < find.indexOf('"ok=true"'), 'the edit comes first');
   assert.ok(extractJob.indexOf('id: sdk\n') < extractJob.indexOf('id: leak\n'), 'the edit is done before the leak gate reads out/sdk');
   assert.match(stepOf(extractJob, 'Upload the SDK'), /steps\.sdk\.outputs\.ok == 'true'/, 'the SDK goes up only when the step said ok');
+});
+
+test('the parameter diff is report only: it cannot fail or gate the run, and holds no secret', () => {
+  assert.match(diffJob, /\n {4}needs: extract\n {4}if: \$\{\{ !cancelled\(\) && needs\.extract\.outputs\.sdk_artifact_name != '' \}\}\n {4}continue-on-error: true\n/);
+  assert.ok(!/secrets\.|environment:|token/i.test(diffJob), 'no secret, environment or token');
+  assert.ok(!/sdk-diff/.test(header + buildJob + extractJob), 'no output and no job waits on it');
+  for (const name of ['Download the new SDK', 'Compare with the previous build', 'Upload the diff report']) {
+    assert.match(diffJob.split('\n      - ').find((s) => s.startsWith(`name: ${name}`)), /continue-on-error: true/, name);
+  }
+});
+
+test('the parameter diff reads the public mods of the catalog list and always writes a report', () => {
+  assert.match(diffJob, /StarRupture-ModLoader\/StarRupture-ModLoader \$\(jq -r '[^']*' ci\/plugin-names\.json\)/);
+  assert.match(diffJob, /node ci\/sdk-wrapper-param-diff\.mjs --new new-sdk --sdk-repo game-sdk\.git --report sdk-diff\/report\.md/);
+  assert.match(diffJob, /\|\| printf '## SDK parameter diff\\n\\nNo result: the diff script stopped/);
+  assert.match(diffJob, /cat sdk-diff\/report\.md \| head -c 900000 >> "\$GITHUB_STEP_SUMMARY"/);
 });
 
 test('the comments do not call planner main reviewed', () => {
