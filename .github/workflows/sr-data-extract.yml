@@ -368,7 +368,7 @@ jobs:
       # tools/apply-runtime-overrides.mjs runs on the dump in this job. Moving it is a deliberate
       # change, made only after reading the script at the new commit (and checking that the fetch
       # step's sparse-checkout still lists every file it needs).
-      GAME_SDK_OVERRIDES_REF: 797fd028cdb00c151ed262768c8860c734b52a62
+      GAME_SDK_OVERRIDES_REF: 371bbf0dd583c915374ca3f4ac7e2eaa9c6aa7d8
     steps:
       # Without the login there is nothing to do: fail with that reason, never skip green.
       - name: Check the Steam login secrets are set
@@ -491,8 +491,9 @@ jobs:
             Write-Host "::error title=sdk::the CppSDK was not kept ($($files.Count) files under out/sdk, build_cl.txt '$cl'); see the payload lines of the launch step"
           }
 
-      # The script that adds the runtime overrides to the dump, and the Server files it also needs,
-      # both from the one pinned commit (GAME_SDK_OVERRIDES_REF). A failed fetch fails the run.
+      # The script that adds the runtime overrides to the dump, and the whole committed server SDK it
+      # also runs over, both from the one pinned commit (GAME_SDK_OVERRIDES_REF). A failed fetch
+      # fails the run.
       - name: Fetch the runtime overrides script
         id: overridesrc
         if: always() && steps.sdk.outputs.ok == 'true' && steps.cleanup.outcome == 'success'
@@ -505,16 +506,13 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/apply-runtime-overrides.mjs
-            /Server/SDK/Basic.cpp
-            /Server/SDK/Basic.hpp
-            /Server/SDK/CoreUObject_classes.hpp
-            /Server/SDK/CoreUObject_functions.cpp
-            /Server/SDK/Engine_functions.cpp
+            /Server/SDK/
 
       # The script takes a root holding Client and Server and edits only the files under it, so the
-      # dump is moved in as Client and moved back whatever happens. No secret in this step's
-      # environment, and the login is already off the runner. A failure fails the run, and the SDK
-      # is then not uploaded.
+      # dump is moved in as Client and moved back whatever happens. This run dumps no server, so
+      # Server is the pin's committed copy: the script checks every file of it and none is uploaded.
+      # No secret in this step's environment, and the login is already off the runner. A failure fails
+      # the run, and the SDK is then not uploaded.
       - name: Apply the runtime overrides
         id: overrides
         if: always() && steps.overridesrc.outcome == 'success'
