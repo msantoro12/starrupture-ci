@@ -1,5 +1,6 @@
-name: Throwaway SDK diff run
-# Throwaway: runs the steps of the sdk-diff job of sr-data-extract.yml without the extract job.
+name: Throwaway SDK run
+# Throwaway: runs the runtime override steps of sr-data-extract.yml over public raw dumps, then the
+# sdk-diff steps on their output, without the extract job.
 on:
   push:
     branches: [ci/tmp-sdk-diff-run]
@@ -8,8 +9,139 @@ permissions:
   contents: read
 
 jobs:
+  overrides:
+    name: Runtime overrides over full dumps
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      GAME_SDK_OVERRIDES_REF: 371bbf0dd583c915374ca3f4ac7e2eaa9c6aa7d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Stand-in for a fresh dump: the public Game SDK's committed client and server dumps from before
+      # any override was committed (client CL-130045, server CL-127004).
+      - name: Take the raw dumps
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: StarRupture-ModLoader/StarRupture-Game-SDK
+          ref: 8e1b5a7a081122a9b87b7a735872a84078cf376c
+          path: raw-dumps
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Client/
+            /Server/
+
+      - name: Lay the client dump out as the extract job keeps it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item -LiteralPath raw-dumps/Client -Destination out/sdk -Recurse
+
+      - name: Find the SDK
+        id: sdk
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem out/sdk -Recurse -File -ErrorAction SilentlyContinue)
+          $cl = if (Test-Path out/sdk/build_cl.txt) { (Get-Content -LiteralPath out/sdk/build_cl.txt -Raw).Trim() } else { '' }
+          if ($files.Count -gt 1 -and (Test-Path out/sdk/SDK.hpp) -and $cl -match '^\d+$') {
+            node ci/sdk-asserts.mjs out/sdk
+            if ($LASTEXITCODE -eq 0) {
+              "ok=true" >> $env:GITHUB_OUTPUT
+              "sdk: $($files.Count) files, build CL-$cl"
+            } else {
+              "ok=false" >> $env:GITHUB_OUTPUT
+              Write-Host "::error title=sdk::the unbuildable asserts could not be commented out of the CppSDK (exit $LASTEXITCODE); see the lines above"
+            }
+          } else {
+            "ok=false" >> $env:GITHUB_OUTPUT
+            Write-Host "::error title=sdk::the CppSDK was not kept ($($files.Count) files under out/sdk, build_cl.txt '$cl'); see the payload lines of the launch step"
+          }
+
+      - name: Keep the client dump as it was before the overrides
+        shell: pwsh
+        run: Copy-Item -LiteralPath out/sdk -Destination before-client -Recurse
+
+      - name: Fetch the runtime overrides script
+        id: overridesrc
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: StarRupture-ModLoader/StarRupture-Game-SDK
+          ref: ${{ env.GAME_SDK_OVERRIDES_REF }}
+          path: game-sdk-overrides
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/apply-runtime-overrides.mjs
+            /Server/SDK/
+
+      - name: Apply the runtime overrides
+        id: overrides
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/overrides | Out-Null
+          Copy-Item -LiteralPath game-sdk-overrides/Server -Destination out/overrides/Server -Recurse
+          Move-Item -LiteralPath out/sdk -Destination out/overrides/Client
+          try {
+            node game-sdk-overrides/tools/apply-runtime-overrides.mjs out/overrides
+            $code = $LASTEXITCODE
+          } finally {
+            Move-Item -LiteralPath out/overrides/Client -Destination out/sdk
+          }
+          if ($code -ne 0) { Write-Host "::error title=sdk::the runtime overrides could not be applied to the CppSDK (exit $code); see the lines above" }
+          exit $code
+
+      # The same script once more over both raw dumps, so the server side has something to change.
+      - name: Apply the overrides to both raw dumps
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory both | Out-Null
+          Copy-Item -LiteralPath raw-dumps/Client -Destination both/Client -Recurse
+          Copy-Item -LiteralPath raw-dumps/Server -Destination both/Server -Recurse
+          node game-sdk-overrides/tools/apply-runtime-overrides.mjs both > both.log
+          $code = $LASTEXITCODE
+          Get-Content both.log | Where-Object { $_ -notlike 'changed *' }
+          exit $code
+
+      - name: Count the files covered and changed
+        shell: node {0}
+        run: |
+          const fs = require('fs');
+          const path = require('path');
+          const out = [];
+          function report(label, before, after) {
+            const files = fs.readdirSync(after, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+              .map((e) => path.relative(after, path.join(e.parentPath, e.name)));
+            const fn = (list) => list.filter((f) => f.endsWith('_functions.cpp')).length;
+            const changed = files.filter((f) => !fs.existsSync(path.join(before, f)) || !fs.readFileSync(path.join(before, f)).equals(fs.readFileSync(path.join(after, f))));
+            const guarded = files.filter((f) => f.endsWith('_functions.cpp') && fs.readFileSync(path.join(after, f), 'utf8').includes('InSDKUtils::CanCall(')).length;
+            out.push('| ' + [label, fn(files), fn(changed), changed.length, guarded].join(' | ') + ' |');
+            if (!fn(files)) process.exitCode = 1;
+          }
+          report('job steps: client (raw)', 'before-client', 'out/sdk');
+          report('job steps: server (committed at the pin)', 'game-sdk-overrides/Server', 'out/overrides/Server');
+          report('both raw: client', 'raw-dumps/Client', 'both/Client');
+          report('both raw: server', 'raw-dumps/Server', 'both/Server');
+          const table = ['| pass | function files covered | function files changed | all files changed | function files with a guard |', '| --- | --- | --- | --- | --- |', ...out].join('\n');
+          console.log(table);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, table + '\n');
+
+      - name: Upload the processed SDK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-sdk-tmp-0
+          path: out/sdk
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: error
+
   sdk-diff:
     name: SDK parameter diff
+    needs: overrides
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -22,14 +154,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Stand-in for the artifact of the extract job: the client dump the Game SDK holds at HEAD.
-      - name: Take the new SDK from the Game SDK
-        run: |
-          git clone -q --bare https://github.com/StarRupture-ModLoader/StarRupture-Game-SDK.git dump-source.git
-          mkdir new-sdk
-          git -C dump-source.git archive HEAD Client/SDK Client/build_cl.txt | tar -x -C new-sdk --strip-components=1
-          git -C dump-source.git log -1 --format='Stand-in dump from Game SDK commit %h %s'
-          cat new-sdk/build_cl.txt
+      - name: Download the new SDK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sr-sdk-tmp-0
+          path: new-sdk
 
       # The earlier dumps are in the Game SDK's history. The mods are the public ones in
       # ci/plugin-names.json, the loader and the two server plugins that list leaves out (only
