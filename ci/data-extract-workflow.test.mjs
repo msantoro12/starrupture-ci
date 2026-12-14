@@ -30,7 +30,10 @@ const buildAt = jobs.indexOf('\n  build:\n');
 const extractAt = jobs.indexOf('\n  extract:\n');
 assert.ok(buildAt >= 0 && extractAt > buildAt, 'the workflow has a build job, then an extract job');
 const buildJob = jobs.slice(buildAt, extractAt);
-const extractJob = jobs.slice(extractAt);
+const diffAt = jobs.indexOf('\n  sdk-diff:\n');
+assert.ok(diffAt > extractAt, 'the parameter diff job comes after the extract job');
+const extractJob = jobs.slice(extractAt, diffAt);
+const diffJob = jobs.slice(diffAt);
 
 test('the client rig workflow never passes -PayloadScript', () => {
   assert.ok(!/-Payload/i.test(rig), 'sr-client-rig.yml must not pass -PayloadScript (or an abbreviation of it)');
@@ -247,7 +250,7 @@ test('the overrides script comes from one pinned full commit sha, with only the 
   const get = stepOf(extractJob, 'Fetch the runtime overrides script');
   assert.match(get, /repository: StarRupture-ModLoader\/StarRupture-Game-SDK\n\s+ref: \$\{\{ env\.GAME_SDK_OVERRIDES_REF \}\}\n/);
   assert.match(get, /persist-credentials: false/);
-  assert.match(get, /sparse-checkout: \|\n\s+\/tools\/apply-runtime-overrides\.mjs\n\s+\/Server\/SDK\/Basic\.hpp\n\s+\/Server\/SDK\/CoreUObject_classes\.hpp\n\s+\/Server\/SDK\/Engine_functions\.cpp$/m);
+  assert.match(get, /sparse-checkout: \|\n\s+\/tools\/apply-runtime-overrides\.mjs\n\s+\/Server\/SDK\/$/m);
 });
 
 test('the overrides run after the login is removed, with no secret, before the gate and the upload', () => {
@@ -472,6 +475,36 @@ test('the SDK step comments out the unbuildable asserts before the gate and the 
   assert.ok(find.indexOf('sdk-asserts.mjs') < find.indexOf('"ok=true"'), 'the edit comes first');
   assert.ok(extractJob.indexOf('id: sdk\n') < extractJob.indexOf('id: leak\n'), 'the edit is done before the leak gate reads out/sdk');
   assert.match(stepOf(extractJob, 'Upload the SDK'), /steps\.sdk\.outputs\.ok == 'true'/, 'the SDK goes up only when the step said ok');
+});
+
+test('the parameter diff is report only: it cannot fail or gate the run, and holds no secret', () => {
+  assert.match(diffJob, /\n {4}needs: extract\n {4}if: \$\{\{ !cancelled\(\) && needs\.extract\.outputs\.sdk_artifact_name != '' \}\}\n {4}continue-on-error: true\n/);
+  assert.ok(!/secrets\.|environment:|token/i.test(diffJob), 'no secret, environment or token');
+  assert.ok(!/sdk-diff/.test(header + buildJob + extractJob), 'no output and no job waits on it');
+  for (const name of ['Download the new SDK', 'Compare with the previous build', 'Upload the diff report']) {
+    assert.match(diffJob.split('\n      - ').find((s) => s.startsWith(`name: ${name}`)), /continue-on-error: true/, name);
+  }
+});
+
+test('the parameter diff reads the public mods of the catalog list and always writes a report', () => {
+  assert.match(diffJob, /StarRupture-ModLoader\/StarRupture-ModLoader \$\(jq -r '[^']*' ci\/plugin-names\.json\)/);
+  assert.match(diffJob, /node ci\/sdk-wrapper-param-diff\.mjs --new new-sdk --sdk-repo game-sdk\.git --report sdk-diff\/report\.md/);
+  assert.match(diffJob, /\|\| printf '## SDK parameter diff\\n\\nNo result: the diff script stopped/);
+  assert.match(diffJob, /(?<!\| )head -c 500000 sdk-diff\/report\.md >> "\$GITHUB_STEP_SUMMARY"/);
+});
+
+test('the parameter diff also reads the two server plugins, which the catalog list leaves out', () => {
+  const loop = diffJob.split('\n').find((l) => l.trim().startsWith('for repo in '));
+  for (const name of ['KeepTicking', 'ServerUtility']) {
+    assert.ok(loop.includes(` StarRupture-ModLoader/StarRupture-Plugin-${name}`), name);
+    assert.ok(!read('ci', 'plugin-names.json').includes(name), `${name} stays out of the client checks' list`);
+  }
+});
+
+test('the server parameter diff runs on the same clone and mods, and always writes its own report', () => {
+  assert.match(diffJob, /node ci\/sdk-wrapper-param-diff\.mjs --side server --new new-sdk --sdk-repo game-sdk\.git --report sdk-diff\/report-server\.md --json sdk-diff\/report-server\.json "\$\{args\[@\]\}"/);
+  assert.match(diffJob, /\|\| printf '## Server SDK parameter diff\\n\\nNo result: the diff script stopped[^\n]*> sdk-diff\/report-server\.md/);
+  assert.match(diffJob, /(?<!\| )head -c 500000 sdk-diff\/report-server\.md >> "\$GITHUB_STEP_SUMMARY"/);
 });
 
 test('the comments do not call planner main reviewed', () => {
