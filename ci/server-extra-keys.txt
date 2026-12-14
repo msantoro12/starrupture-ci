@@ -98,3 +98,6 @@ ULocalPlayer::Origin
 ULocalPlayer::Size
 # Not a reflected property: one bit of FUObjectItem::Flags. The scanner reads its byte and mask from the PDB (loader tools/AobScan).
 FUObjectItem::Unreachable
+# Private native members (inside SDK padding, not reflected): read from the PDB by member name.
+UCrMassSaveSubsystem::EntitiesSpawnData
+UCrMassSaveSubsystem::ExecutedSpawnersGuids

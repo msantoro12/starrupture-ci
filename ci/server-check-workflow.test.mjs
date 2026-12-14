@@ -445,7 +445,9 @@ test('ci/server-extra-keys.txt: the gatherable keys, none of them in the gating 
     'FMassEntityManager::ConstSharedFragmentsContainer',
     'FHttpServerRequest::Verb',
   ]);
-  assert.equal(lines.length, 94, 'keys listed');
+  assert.equal(lines.length, 96, 'keys listed');
+  assert.ok(lines.includes('UCrMassSaveSubsystem::EntitiesSpawnData'));
+  assert.ok(lines.includes('UCrMassSaveSubsystem::ExecutedSpawnersGuids'));
   assert.ok(lines.includes('APlayerController::PlayerState'));
   assert.ok(lines.includes('FUObjectItem::Unreachable'));
   assert.equal(new Set(lines).size, lines.length, 'no key twice');
