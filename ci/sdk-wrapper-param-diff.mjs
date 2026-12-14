@@ -100,8 +100,57 @@ function structBody(block, where, problems) {
   return s;
 }
 
+// Every name a dump declares, grouped by its spelling in lower case. The game compares names
+// without case but keeps the spelling it registered first, so a plugin or a save that holds one
+// as text can meet another spelling on another build. Members are grouped within their owner.
+const HEADER = /^\/\/ (Class|ScriptStruct|Enum|Function) (.+)$/;
+// Always reported: a public mod depends on how this class is spelled.
+const WATCHED = 'CrPackageTransportReplicator';
+
+function readNames(files) {
+  const names = new Map(); // "kind|owner|name" in lower case -> { kind, owner, spellings }
+  const watched = new Set();
+  const note = (kind, owner, name) => {
+    const key = `${kind}|${owner}|${name}`.toLowerCase();
+    if (!names.has(key)) names.set(key, { kind, owner, spellings: new Set() });
+    names.get(key).spellings.add(name);
+  };
+  for (const f of files) {
+    let head = null;
+    for (const line of f.text.split('\n')) {
+      let m;
+      if ((m = HEADER.exec(line))) {
+        head = { kind: m[1], name: m[2].trim() };
+        note(head.kind, '', head.name);
+        const leaf = head.name.slice(head.name.lastIndexOf('.') + 1);
+        if (head.kind === 'Class' && leaf.toLowerCase() === WATCHED.toLowerCase()) watched.add(leaf);
+      } else if (!head) {
+        continue;
+      } else if (head.kind === 'Enum') {
+        if ((m = /^\s+(\w+)\s*=\s*-?\d+/.exec(line))) note('Enum value', head.name, m[1]);
+      } else if ((m = MEMBER.exec(line)) && !/^(Pad_|BitPad_)/.test(m[2])) {
+        note(head.kind === 'Function' ? 'Parameter' : 'Member', head.name, m[2]);
+      }
+    }
+  }
+  return { names, watched: [...watched].sort() };
+}
+
+// Names that both dumps have, spelled with other upper or lower case in one than in the other.
+function caseOnly(da, db) {
+  const out = [];
+  for (const [key, a] of da.names) {
+    const b = db.names.get(key);
+    if (!b) continue;
+    const from = [...a.spellings].sort(), to = [...b.spellings].sort();
+    if (from.join() !== to.join()) out.push({ kind: a.kind, owner: b.owner, from, to });
+  }
+  return out;
+}
+
 function parseDump(files) {
   const dump = {
+    ...readNames(files),
     wrappers: new Map(), types: new Map(), enums: new Map(), problems: [],
     cov: { headers: 0, processEventCalls: 0, wrappers: 0, paramStructs: 0, paramAsserts: 0 },
   };
@@ -416,7 +465,8 @@ function diffDumps(da, db, callerDirs, serverSide) {
     c.classNamed = c.namedIn.some((w) => w.classNamed);
   }
   for (const e of enums) e.namedIn = hits.enums.get(e.name) ?? [];
-  return { common, added, localsOnly, changed, removed, enums, scanned, missing, skipped };
+  const watched = [da.watched, db.watched];
+  return { common, added, localsOnly, changed, removed, enums, watched, caseOnly: caseOnly(da, db), scanned, missing, skipped };
 }
 
 function render(d, previous, cl, problems, server) {
@@ -436,6 +486,10 @@ function render(d, previous, cl, problems, server) {
   if (d.missing.length) md.push(`**Sources not scanned: ${d.missing.join(', ')}. Their calls are not flagged below.**`, '');
   md.push(`Functions: ${d.common} in both, ${d.changed.length} with changed parameters or flags, ${d.removed.length} removed, ${d.added} added (${d.localsOnly} more differ in Blueprint locals only). Renumbered enums: ${d.enums.length}.`,
     `**Flagged for our mods: ${likely.length} changed or removed functions they call, ${nameOnly.length} more that share only the method name, ${flaggedEnums.length} renumbered enums they name.**`, '');
+  const spelled = (list) => list.length ? list.map(code).join(', ') : 'not in this dump';
+  md.push(`### Spelling of the class ${WATCHED}`, '', `- CL-${previous.cl}: ${spelled(d.watched[0])}`, `- CL-${cl}: ${spelled(d.watched[1])}`, '',
+    `### Names that differ only in upper or lower case (${d.caseOnly.length})`, '',
+    ...(d.caseOnly.length ? table(['Kind', 'In', `CL-${previous.cl}`, `CL-${cl}`], d.caseOnly.map((c) => [c.kind, c.owner ? code(c.owner) : '', spelled(c.from), spelled(c.to)])) : ['None.']), '');
   const rows = (list) => table(['Function', 'What changed', 'Named in'], list.map((c) => [code(c.cpp), what(c), namedIn(c.namedIn)]));
   if (likely.length) md.push('### Changed or removed functions our mods call', '', ...rows(likely), '');
   if (nameOnly.length) md.push('### Same method name, class not named by that mod (check by eye)', '', ...rows(nameOnly), '');

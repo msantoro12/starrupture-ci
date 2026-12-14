@@ -207,3 +207,45 @@ test('the server side says so, and exits 0, when there is no previous server dum
   assert.match(run(noRepo, SERVER), /## Server SDK parameter diff\n\nNo result: the diff script failed\./);
   assert.match(run(setup(t), ['--side', 'both']), /No result: the diff script failed\. unknown side both/);
 });
+
+test('names that differ only in upper or lower case are listed, and the watched class is spelled out', (t) => {
+  const member = (name) => `\tint32                                         ${name};     // 0x0000(0x0004)(NativeAccessSpecifierPublic)`;
+  const classes = (cls, field, value) => ({
+    'Game_classes.hpp': `// Class Game.${cls}
+// 0x0004 (0x0004 - 0x0000)
+class A${cls} final
+{
+public:
+${member(field)}
+};
+
+// Enum Game.EColour
+enum class EColour : uint8
+{
+\t${value}     = 0,
+};
+`,
+  });
+  const dir = setup(t);
+  const write = (sdk, files) => Object.entries(files).forEach(([name, text]) => writeFileSync(join(sdk, name), text));
+  write(join(dir, 'new', 'SDK'), classes('crpackagetransportreplicator', 'patch', 'red'));
+  const previous = join(dir, 'game-sdk', 'Client', 'SDK');
+  write(previous, classes('CrPackageTransportReplicator', 'PATCH', 'Red'));
+  const git = (...args) => execFileSync('git', ['-C', join(dir, 'game-sdk'), '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true });
+  git('add', '-A');
+  git('commit', '-q', '-m', 'classes');
+  const md = run(dir);
+  assert.match(md, /### Spelling of the class CrPackageTransportReplicator\n\n- CL-100: `CrPackageTransportReplicator`\n- CL-200: `crpackagetransportreplicator`\n/);
+  assert.match(md, /### Names that differ only in upper or lower case \(3\)/);
+  assert.match(md, /\| Class \|  \| `Game\.CrPackageTransportReplicator` \| `Game\.crpackagetransportreplicator` \|/);
+  assert.match(md, /\| Member \| `Game\.crpackagetransportreplicator` \| `PATCH` \| `patch` \|/);
+  assert.match(md, /\| Enum value \| `Game\.EColour` \| `Red` \| `red` \|/);
+  const json = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+  assert.equal(json.caseOnly.length, 3);
+});
+
+test('a dump without the watched class says so, and equal spellings list nothing', (t) => {
+  const md = run(setup(t));
+  assert.match(md, /- CL-100: `?not in this dump`?\n- CL-200: `?not in this dump`?/);
+  assert.match(md, /differ only in upper or lower case \(0\)\n\nNone\./);
+});
