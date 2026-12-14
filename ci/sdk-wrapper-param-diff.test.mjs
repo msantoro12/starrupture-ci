@@ -249,3 +249,82 @@ test('a dump without the watched class says so, and equal spellings list nothing
   assert.match(md, /- CL-100: `?not in this dump`?\n- CL-200: `?not in this dump`?/);
   assert.match(md, /differ only in upper or lower case \(0\)\n\nNone\./);
 });
+
+// The case-only rows for one extra file, committed as the previous dump and written as the new one.
+function spelledTwice(t, file, was, now) {
+  const dir = setup(t);
+  writeFileSync(join(dir, 'game-sdk', 'Client', 'SDK', file), was);
+  writeFileSync(join(dir, 'new', 'SDK', file), now);
+  const git = (...args) => execFileSync('git', ['-C', join(dir, 'game-sdk'), '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true });
+  git('add', '-A');
+  git('commit', '-q', '-m', 'types');
+  run(dir);
+  return JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).caseOnly
+    .map((c) => [c.kind, c.owner, c.from.join(), c.to.join()]);
+}
+
+const field = (name) => `\tint32                                         ${name};     // 0x0000(0x0004)(Edit)`;
+
+for (const header of ['BlueprintGeneratedClass', 'WidgetBlueprintGeneratedClass', 'AnimBlueprintGeneratedClass', 'RigVMBlueprintGeneratedClass', 'UserDefinedStruct', 'PropertyBag']) {
+  test(`a ${header} header names a type, and its members are its own`, (t) => {
+    // The type stands after a native struct, which must not take its members.
+    const dump = (type, member) => `// ScriptStruct Game.Before
+struct FBefore
+{
+${field('Kept')}
+};
+
+// ${header} Game.${type}
+struct F${type}
+{
+${field(member)}
+};
+`;
+    assert.deepEqual(spelledTwice(t, 'Extra_structs.hpp', dump('Thing', 'Amount'), dump('thing', 'amount')), [
+      [header, '', 'Game.Thing', 'Game.thing'],
+      ['Member', 'Game.thing', 'Amount', 'amount'],
+    ]);
+  });
+}
+
+test('a UserDefinedEnum header names an enum, and its values are its own', (t) => {
+  const dump = (type, value) => `// UserDefinedEnum Game.${type}
+enum class ${type} : uint8
+{
+\t${value}     = 0,
+};
+`;
+  assert.deepEqual(spelledTwice(t, 'Extra_structs.hpp', dump('EMood', 'Calm'), dump('emood', 'calm')), [
+    ['UserDefinedEnum', '', 'Game.EMood', 'Game.emood'],
+    ['Enum value', 'Game.emood', 'Calm', 'calm'],
+  ]);
+});
+
+test('a Blueprint local of a function is not called a parameter', (t) => {
+  const dump = (parm, local) => `// Function Game.Thing.Do
+struct Thing_Do final
+{
+public:
+\tint32                                         ${parm};     // 0x0000(0x0004)(Parm)
+\tint32                                         ${local};     // 0x0004(0x0004)(ZeroConstructor)
+};
+`;
+  assert.deepEqual(spelledTwice(t, 'Extra_parameters.hpp', dump('Count', 'Temp'), dump('count', 'temp')), [
+    ['Parameter', 'Game.Thing.Do', 'Count', 'count'],
+    ['Local', 'Game.Thing.Do', 'Temp', 'temp'],
+  ]);
+});
+
+test('a parameter note whose type ends in Function is not taken for a header', (t) => {
+  const dump = (name) => `// Function Game.Thing.Do Now
+struct Thing_DoNow final
+{
+public:
+// EViewTargetBlendFunction                       BlendFunc                                              (Parm)
+\tint32                                         ${name};     // 0x0000(0x0004)(Parm)
+};
+`;
+  assert.deepEqual(spelledTwice(t, 'Extra_parameters.hpp', dump('Count'), dump('count')), [
+    ['Parameter', 'Game.Thing.Do Now', 'Count', 'count'],
+  ]);
+});

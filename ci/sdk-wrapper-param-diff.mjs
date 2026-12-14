@@ -103,7 +103,10 @@ function structBody(block, where, problems) {
 // Every name a dump declares, grouped by its spelling in lower case. The game compares names
 // without case but keeps the spelling it registered first, so a plugin or a save that holds one
 // as text can meet another spelling on another build. Members are grouped within their owner.
-const HEADER = /^\/\/ (Class|ScriptStruct|Enum|Function) (.+)$/;
+// The generator names a type's own class in its header, so Blueprint classes, user defined
+// structs and enums and property bags are declared under other words than the native ones. The
+// name is a dotted path, which tells a header from a "// EBlendFunction  Value" parameter note.
+const HEADER = /^\/\/ (\w*Class|\w*Struct|\w*Enum|\w*Function|PropertyBag) ([^\s.]+\..+)$/;
 // Always reported: a public mod depends on how this class is spelled.
 const WATCHED = 'CrPackageTransportReplicator';
 
@@ -123,13 +126,14 @@ function readNames(files) {
         head = { kind: m[1], name: m[2].trim() };
         note(head.kind, '', head.name);
         const leaf = head.name.slice(head.name.lastIndexOf('.') + 1);
-        if (head.kind === 'Class' && leaf.toLowerCase() === WATCHED.toLowerCase()) watched.add(leaf);
+        if (head.kind.endsWith('Class') && leaf.toLowerCase() === WATCHED.toLowerCase()) watched.add(leaf);
       } else if (!head) {
         continue;
-      } else if (head.kind === 'Enum') {
+      } else if (head.kind.endsWith('Enum')) {
         if ((m = /^\s+(\w+)\s*=\s*-?\d+/.exec(line))) note('Enum value', head.name, m[1]);
       } else if ((m = MEMBER.exec(line)) && !/^(Pad_|BitPad_)/.test(m[2])) {
-        note(head.kind === 'Function' ? 'Parameter' : 'Member', head.name, m[2]);
+        const kind = !head.kind.endsWith('Function') ? 'Member' : isParm({ flags: m[7] }) ? 'Parameter' : 'Local';
+        note(kind, head.name, m[2]);
       }
     }
   }
@@ -172,8 +176,8 @@ function parseDump(files) {
         dump.cov.paramStructs++;
       }
     } else if (f.path.endsWith('_structs.hpp') || f.path.endsWith('_classes.hpp')) {
-      for (const b of blocks(f.text, /^\/\/ (ScriptStruct|Enum) (.+)$/)) {
-        if (b.kind === 'ScriptStruct') {
+      for (const b of blocks(f.text, /^\/\/ (\w*Struct|PropertyBag|\w*Enum) ([^\s.]+\..+)$/)) {
+        if (!b.kind.endsWith('Enum')) {
           const s = structBody(b, `${f.path} ${b.name}`, []);
           if (s.name) dump.types.set(s.name, s);
         } else {
