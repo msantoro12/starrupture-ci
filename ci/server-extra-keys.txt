@@ -101,3 +101,4 @@ FUObjectItem::Unreachable
 # Private native members (inside SDK padding, not reflected): read from the PDB by member name.
 UCrMassSaveSubsystem::EntitiesSpawnData
 UCrMassSaveSubsystem::ExecutedSpawnersGuids
+ACrMegamachineDoor::bWasOpened
