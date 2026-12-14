@@ -368,7 +368,7 @@ jobs:
       # tools/apply-runtime-overrides.mjs runs on the dump in this job. Moving it is a deliberate
       # change, made only after reading the script at the new commit (and checking that the fetch
       # step's sparse-checkout still lists every file it needs).
-      GAME_SDK_OVERRIDES_REF: efa7d01a512a3b60e89695feb78df807e2a2de9c
+      GAME_SDK_OVERRIDES_REF: 797fd028cdb00c151ed262768c8860c734b52a62
     steps:
       # Without the login there is nothing to do: fail with that reason, never skip green.
       - name: Check the Steam login secrets are set
@@ -508,6 +508,7 @@ jobs:
             /Server/SDK/Basic.cpp
             /Server/SDK/Basic.hpp
             /Server/SDK/CoreUObject_classes.hpp
+            /Server/SDK/CoreUObject_functions.cpp
             /Server/SDK/Engine_functions.cpp
 
       # The script takes a root holding Client and Server and edits only the files under it, so the
