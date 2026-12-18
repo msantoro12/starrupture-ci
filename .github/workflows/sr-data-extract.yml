@@ -63,6 +63,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 #     folder layout of the Game SDK repository (copy it into the repository root with the dump)
 #   artifact sr-param-diff-<branch>-<buildid>, kept 30 days (report.md and report.json of the
 #     sdk-diff job, and report-server.md and report-server.json for the server SDK; report only)
+#   artifact sr-dumper-<run_id>-<branch>-<buildid>, kept 90 days, also from a build-only run (branch and
+#     build id are empty there): the built Dumper-7.dll alone, for the Game SDK's Dumper-7 folder
 #   Artifacts of a public repository can be downloaded by any signed-in GitHub user.
 #
 # FLOW
@@ -336,6 +338,18 @@ jobs:
           name: ${{ env.TOOLS_ARTIFACT }}
           path: stage-tools
           retention-days: 3
+          overwrite: true
+          if-no-files-found: error
+
+      # The Dumper-7.dll alone, kept 90 days and uploaded for a build-only run too, so the Game
+      # SDK's copy can be brought in step with the pipeline long after the tools artifact is gone.
+      # It holds a public build of an open-source tool and takes no secret.
+      - name: Keep the built Dumper-7.dll
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-dumper-${{ github.run_id }}-${{ inputs.branch }}-${{ inputs.buildid }}
+          path: stage-tools/dumper/Dumper-7.dll
+          retention-days: 90
           overwrite: true
           if-no-files-found: error
 
