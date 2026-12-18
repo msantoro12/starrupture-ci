@@ -227,6 +227,22 @@ test('the tools artifact is named by the run id alone and handed on as a build o
   assert.match(stepOf(buildJob, 'Hand the binaries to the extract job'), /overwrite: true/);
 });
 
+test('the Dumper-7.dll is kept alone for 90 days, build-only runs included', () => {
+  const step = stepOf(buildJob, 'Keep the built Dumper-7.dll');
+  assert.match(step, /uses: actions\/upload-artifact@[0-9a-f]{40}/);
+  assert.match(step, /name: sr-dumper-\$\{\{ github\.run_id \}\}-\$\{\{ inputs\.branch \}\}-\$\{\{ inputs\.buildid \}\}\n/);
+  assert.match(step, /path: stage-tools\/dumper\/Dumper-7\.dll\n/);
+  assert.match(step, /retention-days: 90\n/);
+  assert.match(step, /if-no-files-found: error/);
+  assert.ok(!/\n\s*if:/.test(step), 'not gated: build_only runs keep it too');
+  assert.ok(!/secrets\.|env\.[A-Z_]*(TOKEN|PASSWORD|KEY)/.test(step), 'no secret');
+  // The existing tools artifact is unchanged.
+  const tools = stepOf(buildJob, 'Hand the binaries to the extract job');
+  assert.match(tools, /if: env\.BUILD_ONLY != 'true'/);
+  assert.match(tools, /path: stage-tools\n/);
+  assert.match(tools, /retention-days: 3\n/);
+});
+
 // ---- S3: a Steam sign-in failure has its own status ---------------------------------------------
 
 test('login failures leave a marker in the launch script and surface as login-failed', () => {

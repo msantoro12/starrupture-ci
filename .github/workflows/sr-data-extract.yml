@@ -339,6 +339,18 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
+      # The Dumper-7.dll alone, kept 90 days and uploaded for a build-only run too, so the Game
+      # SDK's copy can be brought in step with the pipeline long after the tools artifact is gone.
+      # It holds a public build of an open-source tool and takes no secret.
+      - name: Keep the built Dumper-7.dll
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-dumper-${{ github.run_id }}-${{ inputs.branch }}-${{ inputs.buildid }}
+          path: stage-tools/dumper/Dumper-7.dll
+          retention-days: 90
+          overwrite: true
+          if-no-files-found: error
+
   extract:
     name: Dump the usmap and extract
     needs: build
