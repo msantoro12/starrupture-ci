@@ -400,7 +400,7 @@ reads whatever is published. `ci/server-publish-gate.mjs` judges the final text 
 and published-base lines included, and refuses it before a signing key is read.
 
 ```
-node ci/server-publish-gate.mjs <server feed> --result <server-result.json>
+node ci/server-publish-gate.mjs <server feed> --result <server-result.json> [--published <published server file>]
 ```
 
 `server-result.json` holds the scanned exe's build number, time stamp and image size. Exit 0 means the file
@@ -412,6 +412,9 @@ Rules:
 1. The file has a build line, and every line carries the scanned exe's build number, time stamp and image
    size where the line has them: no other build's line. No function row has a pattern, so every one is
    address-only, as the server file always is.
+   With `--published`, a line for another build is allowed when it is byte-identical to a line of that currently
+   published file (the earlier builds' history carried forward); a new or changed line for another build is still
+   refused. Without it, every line must carry the scanned build.
 2. On the built-in table's own exe (same build number, stamp and size), a row for a name the table has, as a
    row or as absent, repeats a built-in row exactly: same values, fingerprint and kind. New names are free.
 3. On a rebuilt exe with the table's build number, the file replaces every built-in row the loader could

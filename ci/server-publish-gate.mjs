@@ -3,7 +3,11 @@
 // same-exe binding could misread. Runs on the final file before any signing key is read. The rules,
 // and how to retire the gate, are in VERSION-MAP.md ("The publish gate").
 //
-//   node ci/server-publish-gate.mjs <server feed> --result <server-result.json>
+//   node ci/server-publish-gate.mjs <server feed> --result <server-result.json> [--published <published server file>]
+//
+// --published: the currently published server file. A line for another build is allowed only when the
+// published file holds that exact line (a build's history carried forward); without it every line
+// must carry the scanned exe's build.
 //
 // Exit 0: the file may be signed. Exit 3: refused, each broken rule printed. Exit 2: a usage error,
 // or a file, result or built-in table that cannot be read. Anything but 0 stops the publish.
@@ -121,19 +125,23 @@ const hex8 = (v) => `0x${v.toString(16).toUpperCase().padStart(8, '0')}`;
 // Rule 1, its line half: a build line, and every line carries the scanned exe's build, and its time
 // stamp and image size where the line has them, so the file holds no other build's line. A function
 // row has no pattern (column 7 is `-`): v1.27.0 carries a pattern row to another build, and an
-// address-only row nowhere. Read from the raw lines, so each offender is named.
+// address-only row nowhere. Read from the raw lines, so each offender is named. When the published
+// file's lines are given (`carried`), a line byte-identical to one of them whose build is not the
+// scanned one is an earlier build's line carried forward and is not judged; a new or changed line for
+// another build is refused as before.
 // The columns are [CL, stamp, size].
 const COLUMNS = { build: [1, 2, 3], function: [3, 4, 5], absent: [3, 4, 5], field: [2] };
 const PATTERN_COLUMN = 7;
-function lineReasons(text, exe) {
+function lineReasons(text, exe, carried = null) {
   const want = [String(exe.cl), hex8(exe.stamp), hex8(exe.size)];
   const reasons = [];
   let builds = 0;
   text.split('\n').forEach((line, i) => {
     if (i === 0 || line === '') return;
     const f = line.split('\t');
+    if (carried?.has(line) && Object.hasOwn(COLUMNS, f[0]) && COLUMNS[f[0]].some((col, n) => f[col] !== want[n])) return;
     if (!Object.hasOwn(COLUMNS, f[0])) return void reasons.push(`line ${i + 1}: not a build, function, absent or field line: ${JSON.stringify(line)}`);
-    if (f[0] === 'build') builds++;
+    if (f[0] === 'build' && COLUMNS.build.every((col, n) => f[col] === want[n])) builds++;
     if (COLUMNS[f[0]].some((col, n) => f[col] !== want[n])) {
       reasons.push(`line ${i + 1}: not the scanned exe's build, stamp and size (CL-${want.join(' ')}): ${JSON.stringify(line)}`);
     }
@@ -196,24 +204,28 @@ function tableReasons(feed, table, exe) {
 }
 
 // Every broken rule, as text. Throws when the file cannot be read as a server feed.
-export function gateReasons(text, exe, tables, required) {
-  const reasons = lineReasons(text, exe);
+// `published` is the published server file's text, or null when there is none.
+export function gateReasons(text, exe, tables, required, published = null) {
+  const reasons = lineReasons(text, exe, published === null ? null : new Set(published.split('\n')));
   if (reasons.length) return reasons;
-  const feed = parseFeed(text, 'server feed', { server: true });
+  // The table rules judge the scanned build's rows; carried lines of earlier builds are not theirs.
+  const whole = parseFeed(text, 'server feed', { server: true });
+  const feed = { ...whole, functions: whole.functions.filter((r) => r.cl === exe.cl), fields: whole.fields.filter((r) => r.cl === exe.cl) };
   return tables.flatMap((table) => [...tableReasons(feed, table, exe), ...requiredReasons(feed, table, exe, required)]);
 }
 
 export function main(argv, tables = LOADER_TABLES, requiredFile = REQUIRED_ROWS) {
-  const [file, flag, result] = argv;
-  if (argv.length !== 3 || flag !== '--result') {
-    process.stderr.write('usage: server-publish-gate.mjs <server feed> --result <server-result.json>\n');
+  const [file, flag, result, pubFlag, pubFile] = argv;
+  if (!((argv.length === 3 || (argv.length === 5 && pubFlag === '--published')) && flag === '--result')) {
+    process.stderr.write('usage: server-publish-gate.mjs <server feed> --result <server-result.json> [--published <published server file>]\n');
     return EXIT_ERROR;
   }
   let reasons;
   let exe;
   try {
     exe = scannedExe(JSON.parse(readFileSync(result, 'utf8').replace(/^\uFEFF/, '')));
-    reasons = gateReasons(readFileSync(file, 'utf8'), exe, loadTables(tables), parseKeys(readFileSync(requiredFile, 'utf8'), requiredFile));
+    reasons = gateReasons(readFileSync(file, 'utf8'), exe, loadTables(tables), parseKeys(readFileSync(requiredFile, 'utf8'), requiredFile),
+      pubFile === undefined ? null : readFileSync(pubFile, 'utf8'));
   } catch (e) {
     process.stdout.write(`::error::server publish gate: refused, it could not judge the file: ${e.message}\n`);
     return EXIT_ERROR;
