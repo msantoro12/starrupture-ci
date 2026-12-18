@@ -468,17 +468,25 @@ test('the SDK is its own artifact, the leak gate reads it, and the usmap artifac
   assert.match(extractJob, /sdk_artifact_name: \$\{\{ steps\.final\.outputs\.sdk_artifact_name \}\}/);
 });
 
-test('the usmap is also its own 90-day artifact, uploaded after the leak gate and from the usmap folder only', () => {
+test('the usmap is also its own 90-day artifact, laid out as usmap/CL<n>/ and read by the leak gate first', () => {
   const names = [...extractJob.matchAll(/\n {6}- name: (.*)\n/g)].map((m) => m[1]);
-  const order = ['Leak gate', 'Upload the usmap on its own', 'Remove the Steam folder'].map((n) => { assert.ok(names.includes(n), n); return names.indexOf(n); });
-  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'gated first, then uploaded');
+  const order = ['Lay out the usmap for the Game SDK', 'Leak gate', 'Upload the usmap on its own', 'Remove the Steam folder'].map((n) => { assert.ok(names.includes(n), n); return names.indexOf(n); });
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'laid out, gated, then uploaded');
+  const lay = stepOf(extractJob, 'Lay out the usmap for the Game SDK');
+  assert.match(lay, /env\.BRANCH == 'public'/, 'public builds only');
+  assert.match(lay, /steps\.sdk\.outputs\.ok == 'true'/, 'needs the CL the SDK step checked');
+  assert.match(lay, /out\/usmap-sdk\/usmap\/CL\$cl/, "the Game SDK repository's layout");
+  assert.match(lay, /Copy-Item -LiteralPath \$env:USMAP -Destination \$dir\//, 'the file keeps the name the dumper wrote');
+  assert.ok(!/secrets\./.test(lay), 'no secret in the step');
+  assert.match(stepOf(extractJob, 'Leak gate'), /Test-Path out\/usmap-sdk\) \{ \$paths \+= 'out\/usmap-sdk' \}/, 'the gate reads the laid-out folder');
   const up = stepOf(extractJob, 'Upload the usmap on its own');
   assert.match(up, /name: sr-usmap-\$\{\{ env\.BRANCH \}\}-\$\{\{ env\.BUILDID \}\}\n/);
-  assert.match(up, /path: stage\/usmap\n/, 'only the usmap folder');
+  assert.match(up, /path: out\/usmap-sdk\n/, 'only the laid-out folder');
   assert.match(up, /retention-days: 90/);
   assert.match(up, /overwrite: true/);
   assert.match(up, /if-no-files-found: error/);
   assert.match(up, /steps\.leak\.outcome == 'success'/, 'only after the leak gate passed');
+  assert.match(up, /steps\.usmaplayout\.outcome == 'success'/);
   assert.ok(!/secrets\./.test(up), 'no secret in the step');
   assert.match(stepOf(extractJob, 'Upload the SDK'), /path: out\/sdk\n/, 'the SDK artifact is unchanged');
 });

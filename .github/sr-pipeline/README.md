@@ -161,7 +161,18 @@ Release lines are always manual, need the owner's OK, and are versioned independ
 | BetterDrone, BetterCheats, WAILA, Codex | rebuild against the current SDK (the `plugin` job); offline pattern check of the built DLL (`sr-client-check.yml`) | a sibling job that `needs: plugin` |
 | PersistentIdFix (its author's latest release) | no pattern check of its release DLL (`NOT-SCANNED`, see "The scan gate"); one of the rig's eleven plugins (its reviewed release, pinned in `ci/plugin-names.json`, from LetMeInside/StarRupture-Plugin-PersistentIdFix); its Client build is also a key source in map mode, pinned to a commit of msantoro12/StarRupture-Plugin-PersistentIdFix | n/a |
 | MiniMap (its author's latest release) | no pattern check of its release DLL (`NOT-SCANNED`, see "The scan gate"); one of the rig's eleven plugins (its reviewed release, pinned in `ci/plugin-names.json`, from LetMeInside/StarRupture-Plugin-MiniMap) | n/a |
-| Game SDK | manual dump from a running game; when committing it, copy the usmap from the `sr-usmap-<branch>-<buildid>` artifact (90 days) into `usmap/CL<n>/` of the Game SDK commit, like the older commits did | n/a |
+| Game SDK | the pipeline dumps it and uploads the headers (`sr-sdk-<branch>-<buildid>`) and the usmap (`sr-usmap-<branch>-<buildid>`, public builds, 90 days); a person commits them (see "Game SDK commit") | n/a |
+
+## Game SDK commit
+
+No job commits the Game SDK repository. `sr-data-extract.yml` uploads what the commit needs and stops there: the headers as `sr-sdk-<branch>-<buildid>` (30 days) and, for public builds, the usmap as `sr-usmap-<branch>-<buildid>` (90 days). The usmap artifact already has the repository's layout, `usmap/CL<n>/<name>.usmap`, so a person making the commit copies the artifact's `usmap` folder into the repository root next to the new dump.
+
+Full automation would take:
+
+- **Job.** A `sdk-commit` job in `sr-data-extract.yml` (or a caller) that needs the extract job, downloads both artifacts, and pushes a branch such as `auto/sdk-<CL>` to the Game SDK repository: the dump, the usmap folder and nothing else.
+- **Credential.** A write credential on the Game SDK repository: a deploy key with write access in its own environment (the way `push-loader` holds `SR_DEPLOYKEY_MODLOADER`), pushing a new branch only, never `main`.
+- **Approval.** The repository owner creates the key and the environment, and merges the branch. The SDK is the base every plugin builds against, so the merge stays a decision.
+- **Gates.** The leak gate and the asserts edit already run before the upload; the `sdk-diff` report must not fail, and the job must stop when the branch already holds the same tree.
 
 ## Adding your plugin to CI
 
