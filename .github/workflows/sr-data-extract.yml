@@ -59,6 +59,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 #     build_cl.txt    the build's changelist number alone, read from the game exe's ProductVersion
 #                     (ends in CL-<n>); ci/data/dump-usmap.ps1 copies both while the game is still up,
 #                     before the Steam login is removed. A missing or empty CppSDK fails the run.
+#   artifact sr-usmap-<branch>-<buildid>, public builds whose SDK step passed, kept 90 days: usmap/CL<n>/<name>.usmap, the
+#     folder layout of the Game SDK repository (copy it into the repository root with the dump)
 #   artifact sr-param-diff-<branch>-<buildid>, kept 30 days (report.md and report.json of the
 #     sdk-diff job, and report-server.md and report-server.json for the server SDK; report only)
 #   Artifacts of a public repository can be downloaded by any signed-in GitHub user.
@@ -565,6 +567,23 @@ jobs:
             ConvertTo-Json | Set-Content stage/pipeline.json -Encoding utf8
           "status=$status" >> $env:GITHUB_OUTPUT
 
+      # Public builds only: the usmap in the folder layout of the Game SDK repository
+      # (usmap/CL<n>/<name as the dumper wrote it>), so the person committing the SDK copies one
+      # folder. The CL is the one Find the SDK checked. The leak gate below reads this folder too.
+      - name: Lay out the usmap for the Game SDK
+        id: usmaplayout
+        if: always() && env.BRANCH == 'public' && steps.sdk.outputs.ok == 'true' && steps.stage.outcome == 'success'
+        shell: pwsh
+        env:
+          USMAP: ${{ steps.usmap.outputs.file }}
+        run: |
+          $cl = (Get-Content -LiteralPath out/sdk/build_cl.txt -Raw).Trim()
+          if ($cl -notmatch '^\d+$') { Write-Host "::error title=usmap::build_cl.txt does not hold a changelist number"; exit 1 }
+          $dir = "out/usmap-sdk/usmap/CL$cl"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item -LiteralPath $env:USMAP -Destination $dir/
+          Write-Host "usmap laid out as usmap/CL$cl/$(Split-Path -Leaf $env:USMAP)"
+
       # The only step after the launch that is given the login, and it only reads files.
       - name: Leak gate
         id: leak
@@ -577,6 +596,7 @@ jobs:
         run: |
           $paths = @('stage')
           if ($env:SDK_OK -eq 'true') { $paths += 'out/sdk' }
+          if (Test-Path out/usmap-sdk) { $paths += 'out/usmap-sdk' }
           ./ci/leak-gate.ps1 -Path $paths -Strict
           exit $LASTEXITCODE
 
@@ -604,6 +624,20 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
+      # The usmap alone, as a third small artifact kept 90 days (the most a public repo allows), so it
+      # is still there when the Game SDK commit for the build is made. It holds usmap/CL<n>/<name>.usmap
+      # and nothing else, and the leak gate above has already read that folder.
+      - name: Upload the usmap on its own
+        id: usmapupload
+        if: always() && steps.leak.outcome == 'success' && steps.usmaplayout.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-usmap-${{ env.BRANCH }}-${{ env.BUILDID }}
+          path: out/usmap-sdk
+          retention-days: 90
+          overwrite: true
+          if-no-files-found: error
+
       # The Steam install folder, last: the game files the extractor reads can sit under it, and
       # the login is already gone, so a folder that stays locked is a warning, never a failure.
       - name: Remove the Steam folder
@@ -627,6 +661,8 @@ jobs:
           USMAP_OK: ${{ steps.usmap.outputs.ok }}
           UPLOAD: ${{ steps.upload.outcome }}
           SDK_UPLOAD: ${{ steps.sdkupload.outcome }}
+          USMAP_UPLOAD: ${{ steps.usmapupload.outcome }}
+          USMAP_LAYOUT: ${{ steps.usmaplayout.outcome }}
           CANCELLED: ${{ job.status == 'cancelled' }}
         run: |
           # One status, and the reason of the stage that set it:
@@ -648,7 +684,7 @@ jobs:
           } elseif ($env:CLEANUP -eq 'failure') {
             $status = 'cleanup-failed'
           } elseif ($started) {
-            $status = if ($env:USMAP_OK -ne 'true') { 'usmap-failed' } elseif ($env:UPLOAD -ne 'success' -or $env:SDK_UPLOAD -ne 'success') { 'extract-failed' } else { $env:STAGE_STATUS }
+            $status = if ($env:USMAP_OK -ne 'true') { 'usmap-failed' } elseif ($env:UPLOAD -ne 'success' -or $env:SDK_UPLOAD -ne 'success' -or $env:USMAP_UPLOAD -eq 'failure' -or $env:USMAP_LAYOUT -eq 'failure') { 'extract-failed' } else { $env:STAGE_STATUS }
           }
           $artifact = if ($env:UPLOAD -eq 'success') { "sr-data-$env:BRANCH-$env:BUILDID" } else { '' }
           $sdkArtifact = if ($env:SDK_UPLOAD -eq 'success') { "sr-sdk-$env:BRANCH-$env:BUILDID" } else { '' }
