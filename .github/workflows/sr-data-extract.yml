@@ -63,6 +63,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 #     folder layout of the Game SDK repository (copy it into the repository root with the dump)
 #   artifact sr-param-diff-<branch>-<buildid>, kept 30 days (report.md and report.json of the
 #     sdk-diff job, and report-server.md and report-server.json for the server SDK; report only)
+#   artifact sr-dumper-<run_id>-<branch>-<buildid>, kept 90 days, also from a build-only run (branch and
+#     build id are empty there): the built Dumper-7.dll alone, for the Game SDK's Dumper-7 folder
 #   Artifacts of a public repository can be downloaded by any signed-in GitHub user.
 #
 # FLOW
