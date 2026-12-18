@@ -59,6 +59,7 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 #     build_cl.txt    the build's changelist number alone, read from the game exe's ProductVersion
 #                     (ends in CL-<n>); ci/data/dump-usmap.ps1 copies both while the game is still up,
 #                     before the Steam login is removed. A missing or empty CppSDK fails the run.
+#   artifact sr-usmap-<branch>-<buildid>, kept 90 days: the usmap/ folder alone (the same .usmap), for the Game SDK commit
 #   artifact sr-param-diff-<branch>-<buildid>, kept 30 days (report.md and report.json of the
 #     sdk-diff job, and report-server.md and report-server.json for the server SDK; report only)
 #   Artifacts of a public repository can be downloaded by any signed-in GitHub user.
@@ -601,6 +602,20 @@ jobs:
           name: sr-sdk-${{ env.BRANCH }}-${{ env.BUILDID }}
           path: out/sdk
           retention-days: 30
+          overwrite: true
+          if-no-files-found: error
+
+      # The usmap alone, as a third small artifact kept 90 days (the most a public repo allows), so it
+      # is still there when the Game SDK commit for the build is made. It reads stage/usmap, which the
+      # leak gate above has already read, so nothing the gate blocks can go up here.
+      - name: Upload the usmap on its own
+        id: usmapupload
+        if: always() && steps.leak.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sr-usmap-${{ env.BRANCH }}-${{ env.BUILDID }}
+          path: stage/usmap
+          retention-days: 90
           overwrite: true
           if-no-files-found: error
 

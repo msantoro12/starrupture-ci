@@ -468,6 +468,21 @@ test('the SDK is its own artifact, the leak gate reads it, and the usmap artifac
   assert.match(extractJob, /sdk_artifact_name: \$\{\{ steps\.final\.outputs\.sdk_artifact_name \}\}/);
 });
 
+test('the usmap is also its own 90-day artifact, uploaded after the leak gate and from the usmap folder only', () => {
+  const names = [...extractJob.matchAll(/\n {6}- name: (.*)\n/g)].map((m) => m[1]);
+  const order = ['Leak gate', 'Upload the usmap on its own', 'Remove the Steam folder'].map((n) => { assert.ok(names.includes(n), n); return names.indexOf(n); });
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'gated first, then uploaded');
+  const up = stepOf(extractJob, 'Upload the usmap on its own');
+  assert.match(up, /name: sr-usmap-\$\{\{ env\.BRANCH \}\}-\$\{\{ env\.BUILDID \}\}\n/);
+  assert.match(up, /path: stage\/usmap\n/, 'only the usmap folder');
+  assert.match(up, /retention-days: 90/);
+  assert.match(up, /overwrite: true/);
+  assert.match(up, /if-no-files-found: error/);
+  assert.match(up, /steps\.leak\.outcome == 'success'/, 'only after the leak gate passed');
+  assert.ok(!/secrets\./.test(up), 'no secret in the step');
+  assert.match(stepOf(extractJob, 'Upload the SDK'), /path: out\/sdk\n/, 'the SDK artifact is unchanged');
+});
+
 test('the SDK step comments out the unbuildable asserts before the gate and the upload, and a failed edit keeps the SDK from going up', () => {
   const find = stepOf(extractJob, 'Find the SDK');
   assert.match(find, /node ci\/sdk-asserts\.mjs out\/sdk\n\s+if \(\$LASTEXITCODE -eq 0\) \{\n\s+"ok=true" >> \$env:GITHUB_OUTPUT/, 'ok=true only after the edit succeeded');

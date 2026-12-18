@@ -161,7 +161,7 @@ Release lines are always manual, need the owner's OK, and are versioned independ
 | BetterDrone, BetterCheats, WAILA, Codex | rebuild against the current SDK (the `plugin` job); offline pattern check of the built DLL (`sr-client-check.yml`) | a sibling job that `needs: plugin` |
 | PersistentIdFix (its author's latest release) | no pattern check of its release DLL (`NOT-SCANNED`, see "The scan gate"); one of the rig's eleven plugins (its reviewed release, pinned in `ci/plugin-names.json`, from LetMeInside/StarRupture-Plugin-PersistentIdFix); its Client build is also a key source in map mode, pinned to a commit of msantoro12/StarRupture-Plugin-PersistentIdFix | n/a |
 | MiniMap (its author's latest release) | no pattern check of its release DLL (`NOT-SCANNED`, see "The scan gate"); one of the rig's eleven plugins (its reviewed release, pinned in `ci/plugin-names.json`, from LetMeInside/StarRupture-Plugin-MiniMap) | n/a |
-| Game SDK | manual dump from a running game | n/a |
+| Game SDK | manual dump from a running game; when committing it, copy the usmap from the `sr-usmap-<branch>-<buildid>` artifact (90 days) into `usmap/CL<n>/` of the Game SDK commit, like the older commits did | n/a |
 
 ## Adding your plugin to CI
 
