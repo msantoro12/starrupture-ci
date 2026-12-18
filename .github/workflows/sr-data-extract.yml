@@ -59,7 +59,7 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only == f
 #     build_cl.txt    the build's changelist number alone, read from the game exe's ProductVersion
 #                     (ends in CL-<n>); ci/data/dump-usmap.ps1 copies both while the game is still up,
 #                     before the Steam login is removed. A missing or empty CppSDK fails the run.
-#   artifact sr-usmap-<branch>-<buildid>, public builds only, kept 90 days: usmap/CL<n>/<name>.usmap, the
+#   artifact sr-usmap-<branch>-<buildid>, public builds whose SDK step passed, kept 90 days: usmap/CL<n>/<name>.usmap, the
 #     folder layout of the Game SDK repository (copy it into the repository root with the dump)
 #   artifact sr-param-diff-<branch>-<buildid>, kept 30 days (report.md and report.json of the
 #     sdk-diff job, and report-server.md and report-server.json for the server SDK; report only)
@@ -661,6 +661,8 @@ jobs:
           USMAP_OK: ${{ steps.usmap.outputs.ok }}
           UPLOAD: ${{ steps.upload.outcome }}
           SDK_UPLOAD: ${{ steps.sdkupload.outcome }}
+          USMAP_UPLOAD: ${{ steps.usmapupload.outcome }}
+          USMAP_LAYOUT: ${{ steps.usmaplayout.outcome }}
           CANCELLED: ${{ job.status == 'cancelled' }}
         run: |
           # One status, and the reason of the stage that set it:
@@ -682,7 +684,7 @@ jobs:
           } elseif ($env:CLEANUP -eq 'failure') {
             $status = 'cleanup-failed'
           } elseif ($started) {
-            $status = if ($env:USMAP_OK -ne 'true') { 'usmap-failed' } elseif ($env:UPLOAD -ne 'success' -or $env:SDK_UPLOAD -ne 'success') { 'extract-failed' } else { $env:STAGE_STATUS }
+            $status = if ($env:USMAP_OK -ne 'true') { 'usmap-failed' } elseif ($env:UPLOAD -ne 'success' -or $env:SDK_UPLOAD -ne 'success' -or $env:USMAP_UPLOAD -eq 'failure' -or $env:USMAP_LAYOUT -eq 'failure') { 'extract-failed' } else { $env:STAGE_STATUS }
           }
           $artifact = if ($env:UPLOAD -eq 'success') { "sr-data-$env:BRANCH-$env:BUILDID" } else { '' }
           $sdkArtifact = if ($env:SDK_UPLOAD -eq 'success') { "sr-sdk-$env:BRANCH-$env:BUILDID" } else { '' }

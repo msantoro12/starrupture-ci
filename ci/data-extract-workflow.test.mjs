@@ -477,7 +477,11 @@ test('the usmap is also its own 90-day artifact, laid out as usmap/CL<n>/ and re
   assert.match(lay, /steps\.sdk\.outputs\.ok == 'true'/, 'needs the CL the SDK step checked');
   assert.match(lay, /out\/usmap-sdk\/usmap\/CL\$cl/, "the Game SDK repository's layout");
   assert.match(lay, /Copy-Item -LiteralPath \$env:USMAP -Destination \$dir\//, 'the file keeps the name the dumper wrote');
+  assert.match(lay, /steps\.stage\.outcome == 'success'/);
   assert.ok(!/secrets\./.test(lay), 'no secret in the step');
+  const fin = stepOf(extractJob, 'Outputs and result');
+  assert.match(fin, /USMAP_UPLOAD: \$\{\{ steps\.usmapupload\.outcome \}\}/, 'a failed usmap upload shows in the status');
+  assert.match(fin, /\$env:USMAP_UPLOAD -eq 'failure'/);
   assert.match(stepOf(extractJob, 'Leak gate'), /Test-Path out\/usmap-sdk\) \{ \$paths \+= 'out\/usmap-sdk' \}/, 'the gate reads the laid-out folder');
   const up = stepOf(extractJob, 'Upload the usmap on its own');
   assert.match(up, /name: sr-usmap-\$\{\{ env\.BRANCH \}\}-\$\{\{ env\.BUILDID \}\}\n/);
