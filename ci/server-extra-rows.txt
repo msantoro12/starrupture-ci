@@ -8,3 +8,44 @@
 # A line for another CL is ignored: a new build needs its own lines, checked against its own PDB.
 # A key added here is not in ci/server-function-keys.txt, so a build without its row is not reported as missing.
 #
+# Replay plugin: the 39 function rows measured on the 131596 dedicated-server exe and its PDB.
+# Eight of them (a constructor with arguments, a TSet template and six UWorld::GetSubsystem templates) are not plain names, so the reader drops them with a warning.
+ACrCharacterPlayerBase::LoadPlayerCharacterData | 131596 | 0x6E949C0
+ACrGameModeBase::PreLoginAsync | 131596 | 0x6EECB90
+ACrGameStateBase::GetCharacterPlayerSaveData | 131596 | 0x6ED3070
+ACrGameStateBase::SaveInfectionActorRawData | 131596 | 0x6EF0B30
+ACrMegamachineDoor::HasRequiredCard | 131596 | 0x7081550
+ACrMegamachineMainEngine::OnCompleted | 131596 | 0x7088250
+ACrTimelineEvent::OnCompleted | 131596 | 0x7157860
+FAuItemId::Generate | 131596 | 0x5FEB8E0
+FCrItemsStorageContainer::MergeOrAddItem | 131596 | 0x6D1CCB0
+FCrItemsStorageContainer::RemoveItem | 131596 | 0x6D318C0
+FCrItemsStorageContainer::StaticStruct | 131596 | 0x6B77230
+FCrMassFoundableFragment::StaticStruct | 131596 | 0x6BC9A80
+FFastArraySerializer::MarkArrayDirty | 131596 | 0x531E230
+FMassEnemySpawnerFragment::StaticStruct | 131596 | 0x851A8F0
+FMassEntityManager::BatchDestroyEntities | 131596 | 0x3C0B3E0
+FScriptMapHelper::FScriptMapHelper(FMapProperty,Map) | 131596 | 0x14D6A50
+FScriptMapHelper::RemoveAt | 131596 | 0x167BEC0
+FTimerManager::FindTimer | 131596 | 0x49D9090
+FTimerManager::InternalClearTimer | 131596 | 0x49E0920
+FWeakObjectPtr::IsValid | 131596 | 0x174E550
+TSet<FGuid,DefaultKeyFuncs<FGuid,0>,FDefaultSetAllocator>::Remove | 131596 | 0x6799EB0
+UAuItemDataBaseSubsystem::AddItemDataBase | 131596 | 0x5FE3500
+UCrFlowSubsystem::Deactivate | 131596 | 0x6F84E30
+UCrFlowSubsystem::ExecuteFlow | 131596 | 0x6F87440
+UCrRadiationBordersSubsystem::SetRadiationLevel | 131596 | 0x7117F80
+UCrWaitFlowEvent::Execute | 131596 | 0x6B2F6D0
+UGameplayStatics::GetTimeSeconds | 131596 | 0x4262DC0
+UMassEnemyAiHandlerSubsystem::GetActiveAiCount | 131596 | 0x85FF730
+UMassEnemySpawnSubsystem::UnregisterExecutedMassEnemySpawnerGuid | 131596 | 0x8614E80
+UNetConnection::CleanUp | 131596 | 0x44A6F40
+UScriptStruct::CopyScriptStruct | 131596 | 0x155A520
+UScriptStruct::DestroyStruct | 131596 | 0x155CAA0
+UScriptStruct::InitializeStruct | 131596 | 0x156C740
+UWorld::GetSubsystem<UAuItemDataBaseSubsystem> | 131596 | 0x6CAFF60
+UWorld::GetSubsystem<UCrAISpawnRequestSubsystem> | 131596 | 0x6FB3820
+UWorld::GetSubsystem<UCrMassPersistentIDSubsystem> | 131596 | 0x5DFA0B0
+UWorld::GetSubsystem<UCrMassSaveSubsystem> | 131596 | 0x6D464B0
+UWorld::GetSubsystem<UMassEnemyAiHandlerSubsystem> | 131596 | 0x8572100
+UWorld::GetSubsystem<UMassEnemySpawnSubsystem> | 131596 | 0x8572200
