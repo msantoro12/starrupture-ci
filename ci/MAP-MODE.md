@@ -618,6 +618,8 @@ table. Only a verdict decide does not know, and the loader's own gates (G1 to G4
 globals, a loader key), hold the whole update. `pluginsOk` is false only
 then, and the promote re-scan (`verify.json`) reads it.
 
+The Rule 3 check also reads the Plugin SDK's include folder for type declarations (`--decls`), but only when the checker at the pinned SDK ref lists that option in its usage line; `ci/rule3-decls.mjs` decides, so an older checker is not given an option it rejects.
+
 A plugin is judged against the candidate map, and against the loader's own rule. The
 probe's planned stop (`the probe ended PluginInit there, as planned ... (0xC0000005)`) is
 not a crash: a FAIL plugin whose refusals are all for rows the field-rows report wrote

@@ -930,6 +930,17 @@ jobs:
       # job holds this plugin alone when it declares PLUGIN_MAP_MIGRATED and still reads
       # members directly. continue-on-error: it never fails the job, and the jobs of the other
       # plugins are separate matrix legs.
+      # --decls (the Plugin SDK's include folder, read for type declarations only) is passed when
+      # the checker at the pinned SDK ref lists it; an older checker stops on an option it does not know.
+      - name: Check out the Rule 3 option helper
+        if: hashFiles('out/plugin.json') != ''
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ci-base
+          sparse-checkout: ci
+          persist-credentials: false
+
       - name: Check rule 3 (direct reads of game members)
         if: hashFiles('out/plugin.json') != ''
         continue-on-error: true
@@ -940,7 +951,10 @@ jobs:
           $tool = 'plugin-sdk\tools\rule3-check.mjs'
           if (-not (Test-Path $tool)) { Write-Host "::notice title=Plugin $($env:NAME)::the Plugin SDK at this ref has no rule 3 check"; exit 0 }
           New-Item -ItemType Directory -Force out | Out-Null
-          node $tool --plugin $env:NAME --sdk game-sdk\Client\SDK --source plugin --mode auto --json out\rule3.json
+          $decls = @()
+          $helper = 'ci-base\ci\rule3-decls.mjs'
+          if (Test-Path $helper) { $decls = @(node $helper $tool plugin-sdk\include) }
+          node $tool --plugin $env:NAME --sdk game-sdk\Client\SDK --source plugin @decls --mode auto --json out\rule3.json
           exit $LASTEXITCODE
 
       - name: Note a plugin that did not build
