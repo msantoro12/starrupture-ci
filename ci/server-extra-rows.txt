@@ -1,0 +1,10 @@
+# Extra server rows: address-only function rows for keys the loader's scanner does not look up, so no scan makes them.
+# A reviewer pins each one here, and only for the one server build it was measured on:
+#   <key> | <CL> | <rva>
+# <key> is a plain qualified function name (Class::Function, letters, digits and underscore), <rva> the function's start as 0x hex.
+# sr-server-check.yml reads the PDB for every line of the build's CL (ci/server-extra-names.mjs). ci/server-scan-rows.mjs keeps a
+# line only when the PDB names that key at exactly that rva. A different address, a name the PDB lacks, a held key
+# (ci/held-keys.txt) or a key the scan already made a row for is dropped, named in the job summary and warned about, and never published.
+# A line for another CL is ignored: a new build needs its own lines, checked against its own PDB.
+# A key added here is not in ci/server-function-keys.txt, so a build without its row is not reported as missing.
+#

@@ -1442,6 +1442,14 @@ table). On such a row `server-scan-rows.mjs` keeps a `nameMatch` false row only 
 through a call site, at that rva, and the PDB symbol holding it starts at that rva; the summary names the row. Any other
 CL, address or key is dropped as above, so a new build keeps those rows only after a reviewer checks its PDB and adds a line.
 
+Another reviewed file, `ci/server-extra-rows.txt`, adds address-only function rows for keys the scanner does not look up
+(`<key> | <CL> | <rva>`, one line each, `<rva>` as 0x hex). `server-layout` runs `ci/server-extra-names.mjs` for the lines of the
+build's CL and uploads what the PDB calls each key (`server-extra-names.json`; with no line for the CL the PDB is not opened). `server-scan-rows.mjs` keeps a line
+only when the PDB names that key at exactly that rva. A different address, a name the PDB lacks, a key on `ci/held-keys.txt` or a key of `ci/server-function-keys.txt` or a key the scan
+already made a row for is dropped: the summary names it, the job warns, and nothing is published for it. A line for another CL is
+ignored, so a new build needs new lines checked against its own PDB. These keys are not in `ci/server-function-keys.txt`, so a build
+without one of their rows raises no alert. The PDB check matches the qualified name, so any overload passes it: pin the address of the overload you mean.
+
 A key of `ci/server-function-keys.txt` with no row also raises a pipeline alert; every other row is made and
 uploaded as usual. The job `server-row-alert` runs after a good `server-map` (`ci/pipeline-alert.mjs rows`) and
 opens, or comments on, the issue "SR server version object map: listed functions have no row", naming the build, the CL and the
