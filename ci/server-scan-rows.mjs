@@ -102,11 +102,11 @@ export function parseExtraRows(text, where = 'extra rows') {
 }
 
 // The extra rows of this build that may be published. A line for another CL is ignored (a row never carries to another
-// build). A line is dropped, with the reason, when its key is held (ci/held-keys.txt, server), when the scan already made a
+// build). A line is dropped, with the reason, when its key is held (ci/held-keys.txt, server), is a key of ci/server-function-keys.txt, when the scan already made a
 // row for the key, or when the PDB name report does not show the key at exactly that rva. The report (see
 // ci/server-extra-names.mjs) is { cl, names: { key: [rva, ...] }, unsupported: [key] }; none given means nothing can be checked, so
 // every line for this CL is dropped. Returns { rows: [{ key, kind, fp, rva }], dropped: [{ key, rva, reason }], ignored: [{ key, cl }] }.
-export function planExtraRows(extra, cl, { held = new Set(), scanKeys = new Set(), pdbNames = null } = {}) {
+export function planExtraRows(extra, cl, { held = new Set(), scanKeys = new Set(), functionKeys = new Set(), pdbNames = null } = {}) {
   const out = { rows: [], dropped: [], ignored: [] };
   if (pdbNames) {
     if (Number(pdbNames.cl) !== Number(cl)) throw new MapError(`the PDB name report is for CL-${pdbNames.cl}, the server is CL-${cl}`);
@@ -117,6 +117,7 @@ export function planExtraRows(extra, cl, { held = new Set(), scanKeys = new Set(
     const drop = (reason) => out.dropped.push({ key: e.key, rva: e.rva, reason });
     if (held.has(e.key)) { drop('the key is held in ci/held-keys.txt'); continue; }
     if (scanKeys.has(e.key)) { drop('the scan already made a row for this key'); continue; }
+    if (functionKeys.has(e.key)) { drop('the key is in ci/server-function-keys.txt: the scan makes its row, a pin cannot replace it'); continue; }
     if (!pdbNames) { drop('no PDB name report was given, so the address cannot be checked'); continue; }
     if ((pdbNames.unsupported ?? []).includes(e.key)) { drop('the key is not a plain qualified function name the PDB check can look up'); continue; }
     const at = pdbNames.names[e.key];
@@ -189,7 +190,7 @@ export function convertServerScan(scan, result, { functionKeys, nameAliases = ne
   out.nameChecked = judged > 0 && out.unchecked.length === 0;
   // The pinned extra rows: address-only, only for this build, only where the PDB agrees. They are not scan rows, so they
   // take no part in the name check record above.
-  const extra = planExtraRows(extraRows, result.cl, { held, scanKeys: new Set(out.rows.map((r) => r.key)), pdbNames });
+  const extra = planExtraRows(extraRows, result.cl, { held, scanKeys: new Set(out.rows.map((r) => r.key)), functionKeys, pdbNames });
   out.rows.push(...extra.rows);
   out.rows.sort((a, b) => cmp(a.key, b.key));
   out.extra = { kept: extra.rows.map((r) => r.key), dropped: extra.dropped, ignored: extra.ignored };

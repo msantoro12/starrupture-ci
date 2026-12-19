@@ -35,6 +35,12 @@ test('names: every overload of the qualified name gives its rva, other classes a
   assert.deepEqual(out, { schema: 1, cl: 1, names: { 'UExample::FirstCall': ['0x00001234', '0x00009010'], 'UExample::SecondCall': [] }, unsupported: [] });
 });
 
+test('names: a function of the same name in an outer scope is not the key', async () => {
+  const lines = [...rec('?FirstCall@UExample@@QEAAXXZ', 1, 0x234), ...rec('?FirstCall@UExample@UOuter@@QEAAXXZ', 1, 0x700)];
+  const out = await extraNames({ rows: rows('UExample::FirstCall | 1 | 0x1234\n'), cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(lines), sections: () => SECTIONS });
+  assert.deepEqual(out.names, { 'UExample::FirstCall': ['0x00001234'] });
+});
+
 test('names: only the lines of this CL are looked up, and with none the PDB is not opened', async () => {
   let opened = false;
   const io = { readPublics: async () => { opened = true; }, sections: () => SECTIONS };

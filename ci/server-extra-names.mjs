@@ -28,6 +28,14 @@ export function createMultiParser(symbols) {
   };
 }
 
+// matchKind only checks a prefix: Class::Name would also match Outer::Class::Name. A decorated name ends its scope list with
+// a second '@', so the extra rows need that '@' right after the key's own scopes.
+export function endsScopes(decorated, parts) {
+  const name = parts[parts.length - 1];
+  const scopes = parts.slice(0, -1).reverse();
+  return decorated.startsWith(`?${name}@${scopes.map((x) => `${x}@`).join('')}@`);
+}
+
 // io.readPublics(pdb, parser) runs the dump (injectable for tests); io.sections(exe) reads the exe's section table.
 export async function extraNames({ rows, cl, exe, pdb }, io = {}) {
   const mine = rows.filter((r) => r.cl === Number(cl));
@@ -41,7 +49,8 @@ export async function extraNames({ rows, cl, exe, pdb }, io = {}) {
   await (io.readPublics ?? ((p, pr) => readPublics(findPdbutil(), p, null, { parser: pr })))(pdb, parser);
   const sections = (io.sections ?? readExeSections)(exe);
   for (const r of parser.result().byKey) {
-    const at = r.matches.filter((m) => m.kind === 'function').map((m) => locate(sections, m.segment, m.offset, 0).rva);
+    const parts = symbols.find((x) => x.text === r.key).parts;
+    const at = r.matches.filter((m) => m.kind === 'function' && endsScopes(m.decorated, parts)).map((m) => locate(sections, m.segment, m.offset, 0).rva);
     out.names[r.key] = [...new Set(at)].sort((a, b) => a - b).map(hex);
   }
   return out;

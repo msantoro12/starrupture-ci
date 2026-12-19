@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MapError, parseHeld, parseKeys } from './version-map.mjs';
 import { serverMode } from './map-mode.mjs';
-import { convertServerScan, liveRefusal, parseExtraRows, parseNameAliases, scanRowsFile, summaryOf } from './server-scan-rows.mjs';
+import { convertServerScan, liveRefusal, parseExtraRows, parseNameAliases, planExtraRows, scanRowsFile, summaryOf } from './server-scan-rows.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(here, 'server-scan-rows.mjs');
@@ -484,6 +484,12 @@ test('extra rows: a key the scan already made a row for keeps the scan row', () 
   const out = extraConvert(`GWorld | ${CL_OLD} | 0x10\n`, names(CL_OLD, { GWorld: ['0x10'] }));
   assert.match(out.extra.dropped[0].reason, /scan already made a row/);
   assert.deepEqual(out.rows.filter((r) => r.key === 'GWorld'), EXPECTED.filter((r) => r.key === 'GWorld'));
+});
+
+test('extra rows: a key of the function key list the scan rejected gets no pinned row either', () => {
+  const out = planExtraRows(parseExtraRows('UExample::Fn | 5 | 0x10\n'), 5, { functionKeys: new Set(['UExample::Fn']), pdbNames: { cl: 5, names: { 'UExample::Fn': ['0x10'] } } });
+  assert.deepEqual(out.rows, []);
+  assert.match(out.dropped[0].reason, /server-function-keys\.txt/);
 });
 
 test('extra rows: the command keeps the verified rows, warns about each dropped one, and refuses extra rows without the held list', () => {
