@@ -87,8 +87,9 @@ const FLAGS_RX = /^\s*flags = (.*), addr = (\d+):(\d+)\s*$/;
 //            flags = code | function, addr = 0001:0012345        (section 1-based, offset decimal)
 // Only a record whose name matches and that is code is kept; `seen` counts every record, and
 // `unparsed` counts the records with a matching name whose second line was not the flags line
-// (a changed dump format must never read as "no match").
-export function createPublicsParser(parts) {
+// (a changed dump format must never read as "no match"). `match` (decorated name -> kind or null) replaces the
+// matchKind(parts) test for callers that look up more than a plain qualified name.
+export function createPublicsParser(parts, match = (decorated) => matchKind(decorated, parts)) {
   let seen = 0;
   let unparsed = 0;
   let pending = null;
@@ -108,7 +109,7 @@ export function createPublicsParser(parts) {
       const h = HEADER_RX.exec(line);
       if (!h) return;
       seen++;
-      const kind = matchKind(h[1], parts);
+      const kind = match(h[1]);
       if (kind) pending = { decorated: h[1], kind };
     },
     result: () => ({ seen, matches, unparsed: unparsed + (pending ? 1 : 0) }),

@@ -119,7 +119,7 @@ export function planExtraRows(extra, cl, { held = new Set(), scanKeys = new Set(
     if (scanKeys.has(e.key)) { drop('the scan already made a row for this key'); continue; }
     if (functionKeys.has(e.key)) { drop('the key is in ci/server-function-keys.txt: the scan makes its row, a pin cannot replace it'); continue; }
     if (!pdbNames) { drop('no PDB name report was given, so the address cannot be checked'); continue; }
-    if ((pdbNames.unsupported ?? []).includes(e.key)) { drop('the key is not a plain qualified function name the PDB check can look up'); continue; }
+    if ((pdbNames.unsupported ?? []).includes(e.key)) { drop('the key is of a shape the PDB check cannot look up (not a qualified function name, constructor or template)'); continue; }
     const at = pdbNames.names[e.key];
     if (!Array.isArray(at) || at.length === 0) { drop('the PDB has no function with this name'); continue; }
     if (!at.some((v) => Number(v) === e.rva)) { drop(`the PDB names it at ${at.slice(0, 5).join(', ')}, not at ${hex(e.rva)}`); continue; }
