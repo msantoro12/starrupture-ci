@@ -397,8 +397,18 @@ test('extra rows: a malformed line, a bad number and a key listed twice for one 
   assert.throws(() => parseExtraRows(`${XA} | ${CL_OLD} | 0x10\n${XA} | ${CL_OLD} | 0x20\n`), /:2: .* is listed twice for CL-127004/);
 });
 
-test('extra rows: the shipped file parses and holds no line until a reviewer pins one', () => {
-  assert.deepEqual(parseExtraRows(readFileSync(extraFile(), 'utf8'), extraFile()), []);
+test('extra rows: the shipped file parses: 39 rows of CL 131596, no duplicate, no held key, none a server-function key', () => {
+  const rows = parseExtraRows(readFileSync(extraFile(), 'utf8'), extraFile());
+  assert.equal(rows.length, 39);
+  assert.ok(rows.every((r) => r.cl === 131596));
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
+  const heldFile = join(here, 'held-keys.txt');
+  const held = parseHeld(readFileSync(heldFile, 'utf8'), heldFile);
+  const fn = new Set(functionKeys());
+  for (const r of rows) {
+    assert.ok(!held.server.has(r.key), `${r.key} is held`);
+    assert.ok(!fn.has(r.key), `${r.key} is in server-function-keys.txt, where a pin cannot replace the scan row`);
+  }
 });
 
 test('extra rows: an empty list changes nothing', () => {
