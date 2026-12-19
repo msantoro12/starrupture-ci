@@ -104,3 +104,14 @@ test('command line: prints the two arguments, or nothing and a reason on stderr'
   assert.equal(gone.stdout, '');
   assert.equal(run().status, 2);
 });
+
+test('an include path that is a file, not a folder, leaves the option off', () => {
+  const file = join(dir, 'include.txt');
+  writeFileSync(file, 'x');
+  assert.deepEqual(declsArgs(checker('file-yes.mjs', NEW_USAGE), file).args, []);
+});
+
+test('only the exact option name counts as unknown', () => {
+  assert.equal(listsOption('unknown argument --decls-only\n[--decls <dir>]'), true);
+  assert.equal(listsOption('unknown argument --decls'), false);
+});

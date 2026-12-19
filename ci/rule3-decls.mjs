@@ -22,7 +22,7 @@ export const OPTION = '--decls';
 // True when the usage or help text of `output` lists the option.
 export function listsOption(output) {
   const text = String(output ?? '');
-  if (/unknown argument --decls\b/.test(text)) return false;
+  if (/unknown argument --decls(?![\w-])/.test(text)) return false;
   return /(^|[\s\[])--decls(?=[\s\]=]|$)/.test(text);
 }
 
