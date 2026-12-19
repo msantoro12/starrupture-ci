@@ -116,9 +116,8 @@ export function createPublicsParser(parts) {
 }
 
 // Runs llvm-pdbutil and feeds its output to the parser as it arrives (the dump is hundreds of MB).
-export async function readPublics(pdbutil, pdb, parts, { spawnFn = spawn, timeoutMs = 30 * 60 * 1000 } = {}) {
+export async function readPublics(pdbutil, pdb, parts, { spawnFn = spawn, timeoutMs = 30 * 60 * 1000, parser = createPublicsParser(parts) } = {}) {
   const child = spawnFn(pdbutil, ['dump', '-publics', pdb], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  const parser = createPublicsParser(parts);
   let err = '';
   child.stderr.on('data', (d) => { if (err.length < 4000) err += d; });
   const done = new Promise((resolve, reject) => { child.on('error', reject); child.on('close', (code) => resolve(code)); });

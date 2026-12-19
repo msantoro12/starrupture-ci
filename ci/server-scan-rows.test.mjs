@@ -13,9 +13,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MapError, parseKeys } from './version-map.mjs';
+import { MapError, parseHeld, parseKeys } from './version-map.mjs';
 import { serverMode } from './map-mode.mjs';
-import { convertServerScan, liveRefusal, parseNameAliases, scanRowsFile, summaryOf } from './server-scan-rows.mjs';
+import { convertServerScan, liveRefusal, parseExtraRows, parseNameAliases, scanRowsFile, summaryOf } from './server-scan-rows.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(here, 'server-scan-rows.mjs');
@@ -367,4 +367,149 @@ test('aliases: the command reads --aliases and keeps the pinned rows; without it
   assert.ok([WEAK, SHARED].every((k) => withAliases.keys.includes(k)));
   assert.match(withAliases.stdout, /row kept by ci\/server-name-aliases\.txt/);
   assert.ok(![WEAK, SHARED].some((k) => go().keys.includes(k)));
+});
+
+// ---- the extra rows (ci/server-extra-rows.txt) ----------------------------------------------------
+
+// Synthetic keys and addresses: the real file holds no line yet.
+const XA = 'UExample::FirstCall';
+const XB = 'UExample::SecondCall';
+const CL_OLD = 127004;
+const extraFile = () => join(here, 'server-extra-rows.txt');
+const names = (cl, map, unsupported = []) => ({ schema: 1, cl, names: map, unsupported });
+const extraConvert = (text, pdb, { held = new Set(), cl = CL_OLD } = {}) =>
+  convertServerScan(scanFixture(), { ...RESULT, cl }, { functionKeys: functionKeys(), extraRows: parseExtraRows(text), held, pdbNames: pdb });
+
+test('extra rows: the file format keeps key, CL and rva, skips comments and blank lines, and keeps order', () => {
+  assert.deepEqual(parseExtraRows('# note\n\n   \r\n'), []);
+  const rows = parseExtraRows(`# header\n${XA} | ${CL_OLD} | 0x10\r\n\n  ${XB}|${CL_OLD}|0x20\n${XA} | 131596 | 0x30\n`, 'f.txt');
+  assert.deepEqual(rows.map(({ key, cl, rva }) => [key, cl, rva]), [[XA, CL_OLD, 16], [XB, CL_OLD, 32], [XA, 131596, 48]]);
+  assert.equal(rows[1].at, 'f.txt:4');
+});
+
+test('extra rows: a malformed line, a bad number and a key listed twice for one CL are refused, naming the line', () => {
+  assert.throws(() => parseExtraRows(`${XA} | ${CL_OLD}\n`, 'f.txt'), /f\.txt:1: expected "<key> \| <CL> \| <rva as 0x hex>"/);
+  assert.throws(() => parseExtraRows(`${XA} | ${CL_OLD} | 1234\n`), /expected/);
+  assert.throws(() => parseExtraRows(`${XA} | x | 0x10\n`), /expected/);
+  assert.throws(() => parseExtraRows(`# a\n | ${CL_OLD} | 0x10\n`), /:2: expected/);
+  assert.throws(() => parseExtraRows(`${XA} | 0 | 0x10\n`), /positive/);
+  assert.throws(() => parseExtraRows(`${XA} | ${CL_OLD} | 0x0\n`), /positive/);
+  assert.throws(() => parseExtraRows(`${XA} | ${CL_OLD} | 0x10\n${XA} | ${CL_OLD} | 0x20\n`), /:2: .* is listed twice for CL-127004/);
+});
+
+test('extra rows: the shipped file parses and holds no line until a reviewer pins one', () => {
+  assert.deepEqual(parseExtraRows(readFileSync(extraFile(), 'utf8'), extraFile()), []);
+});
+
+test('extra rows: an empty list changes nothing', () => {
+  const plain = convert();
+  const out = extraConvert('', null);
+  assert.deepEqual(out.rows, plain.rows);
+  assert.deepEqual(out.extra, { kept: [], dropped: [], ignored: [] });
+  assert.equal(summaryOf(out, CL_OLD), summaryOf(plain, CL_OLD));
+});
+
+test('extra rows: a row is kept, address-only, when the PDB names the key at exactly the pinned rva', () => {
+  const out = extraConvert(`${XA} | ${CL_OLD} | 0x1234\n${XB} | ${CL_OLD} | 0x5678\n`, names(CL_OLD, { [XA]: ['0x00001234'], [XB]: ['0x00000100', '0x00005678'] }));
+  assert.deepEqual(out.extra.kept, [XA, XB]);
+  assert.deepEqual(out.extra.dropped, []);
+  const row = out.rows.find((r) => r.key === XA);
+  assert.deepEqual(row, { key: XA, kind: 1, fp: 0, rva: 0x1234 });
+  assert.equal(out.rows.length, EXPECTED.length + 2);
+  // The scan's own rows are untouched and the result stays sorted by key.
+  assert.deepEqual(out.rows.filter((r) => EXPECTED.some((e) => e.key === r.key)), EXPECTED);
+  assert.deepEqual(out.rows.map((r) => r.key), [...out.rows.map((r) => r.key)].sort());
+  assert.match(summaryOf(out, CL_OLD), /2 address-only rows kept.*0 dropped/);
+});
+
+test('extra rows: the kept rows go through the server header like scan rows and make plain address-only function rows', () => {
+  const out = extraConvert(`${XA} | ${CL_OLD} | 0x1234\n`, names(CL_OLD, { [XA]: ['0x1234'] }));
+  const build = { cl: CL_OLD, stamp: '0x2E3595FF', size: '0x0E2A8000', buildId: '25642172' };
+  const made = serverMode(null, { build, layout: null, scan: scanRowsFile(out.rows).patterns });
+  assert.deepEqual(made.problems, []);
+  const r = made.map.functions.find((x) => x.key === XA);
+  assert.ok(r && r.rva === 0x1234 && r.fp === 0 && r.kind === 1 && r.pattern === null && r.cl === CL_OLD && !r.absent);
+});
+
+test('extra rows: an address the PDB does not give the key drops the row and names both addresses', () => {
+  const out = extraConvert(`${XA} | ${CL_OLD} | 0x1234\n`, names(CL_OLD, { [XA]: ['0x1000', '0x2000'] }));
+  assert.deepEqual(out.extra.kept, []);
+  assert.ok(!out.rows.some((r) => r.key === XA));
+  assert.equal(out.extra.dropped.length, 1);
+  assert.match(out.extra.dropped[0].reason, /PDB names it at 0x1000, 0x2000, not at 0x1234/);
+  assert.match(summaryOf(out, CL_OLD), /extra row DROPPED, not published: UExample::FirstCall at 0x1234 \(the PDB names it at/);
+});
+
+test('extra rows: a key the PDB has no function for, or cannot look up, or a missing PDB report, drops the row', () => {
+  assert.match(extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(CL_OLD, {})).extra.dropped[0].reason, /no function with this name/);
+  assert.match(extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(CL_OLD, { [XA]: [] })).extra.dropped[0].reason, /no function with this name/);
+  assert.match(extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(CL_OLD, {}, [XA])).extra.dropped[0].reason, /not a plain qualified function name/);
+  const none = extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, null);
+  assert.match(none.extra.dropped[0].reason, /no PDB name report/);
+  assert.ok(!none.rows.some((r) => r.key === XA));
+});
+
+test('extra rows: a PDB report of another build or of the wrong shape is refused outright', () => {
+  assert.throws(() => extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(131596, { [XA]: ['0x10'] })), /report is for CL-131596, the server is CL-127004/);
+  assert.throws(() => extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, { cl: CL_OLD }), /no names object/);
+});
+
+test('extra rows: a line for another CL is ignored and carries to no other build', () => {
+  const text = `${XA} | 131596 | 0x1234\n`;
+  const pdb = names(CL_OLD, { [XA]: ['0x1234'] });
+  const out = extraConvert(text, pdb);
+  assert.deepEqual(out.extra, { kept: [], dropped: [], ignored: [{ key: XA, cl: 131596 }] });
+  assert.ok(!out.rows.some((r) => r.key === XA));
+  assert.match(summaryOf(out, CL_OLD), /0 address-only rows kept.*0 dropped, 1 lines for other builds ignored/);
+  // The same line is read on its own build.
+  const scan = scanFixture();
+  scan.exe = { ...scan.exe, cl: 131596 };
+  const own = convertServerScan(scan, { ...RESULT, cl: 131596 }, { functionKeys: functionKeys(), extraRows: parseExtraRows(text), pdbNames: names(131596, { [XA]: ['0x1234'] }) });
+  assert.deepEqual(own.extra.kept, [XA]);
+});
+
+test('extra rows: a held key is rejected even when the PDB agrees; a held key of the other file is not', () => {
+  const text = `${XA} | ${CL_OLD} | 0x1234\n`;
+  const pdb = names(CL_OLD, { [XA]: ['0x1234'] });
+  const held = parseHeld(`${XA}\n`, 'held').server;
+  const out = extraConvert(text, pdb, { held });
+  assert.deepEqual(out.extra.kept, []);
+  assert.ok(!out.rows.some((r) => r.key === XA));
+  assert.match(out.extra.dropped[0].reason, /held in ci\/held-keys\.txt/);
+  assert.equal(parseHeld(`${XA} server\n`, 'h').server.has(XA), true);
+  assert.deepEqual(extraConvert(text, pdb, { held: parseHeld(`${XA} client\n`, 'h').server }).extra.kept, [XA]);
+});
+
+test('extra rows: a key the scan already made a row for keeps the scan row', () => {
+  const out = extraConvert(`GWorld | ${CL_OLD} | 0x10\n`, names(CL_OLD, { GWorld: ['0x10'] }));
+  assert.match(out.extra.dropped[0].reason, /scan already made a row/);
+  assert.deepEqual(out.rows.filter((r) => r.key === 'GWorld'), EXPECTED.filter((r) => r.key === 'GWorld'));
+});
+
+test('extra rows: the command keeps the verified rows, warns about each dropped one, and refuses extra rows without the held list', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ssr-extra-'));
+  const p = (n) => join(dir, n);
+  writeFileSync(p('scan.json'), JSON.stringify(scanFixture()));
+  writeFileSync(p('result.json'), JSON.stringify(RESULT));
+  writeFileSync(p('extra.txt'), `${XA} | ${CL_OLD} | 0x1234\n${XB} | ${CL_OLD} | 0x5678\nUExample::HeldCall | ${CL_OLD} | 0x9000\n`);
+  writeFileSync(p('held.txt'), 'UExample::HeldCall\n');
+  writeFileSync(p('names.json'), JSON.stringify(names(CL_OLD, { [XA]: ['0x1234'], [XB]: ['0x1111'], 'UExample::HeldCall': ['0x9000'] })));
+  const go = (...extra) => spawnSync(process.execPath, [TOOL, p('scan.json'), '--result', p('result.json'), '--keys', KEYS_FILE, '--out', p('rows.json'), ...extra], { encoding: 'utf8', windowsHide: true });
+  const ok = go('--extra-rows', p('extra.txt'), '--held', p('held.txt'), '--extra-names', p('names.json'));
+  assert.equal(ok.status, 0, ok.stderr);
+  const keys = JSON.parse(readFileSync(p('rows.json'), 'utf8')).patterns.map((r) => r.key);
+  assert.ok(keys.includes(XA) && !keys.includes(XB) && !keys.includes('UExample::HeldCall'));
+  assert.match(ok.stdout, /::warning title=Server extra row dropped::UExample::SecondCall at 0x5678 is not published: the PDB names it at 0x1111/);
+  assert.match(ok.stdout, /::warning title=Server extra row dropped::UExample::HeldCall .*held in ci\/held-keys\.txt/);
+  // No PDB report: every line for this CL is dropped.
+  assert.ok(!JSON.parse((go('--extra-rows', p('extra.txt'), '--held', p('held.txt')), readFileSync(p('rows.json'), 'utf8'))).patterns.some((r) => r.key === XA));
+  // Without the held list the extra rows are not read at all.
+  const bad = go('--extra-rows', p('extra.txt'), '--extra-names', p('names.json'));
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /--extra-rows needs --held/);
+  assert.equal(go("--extra-names", p("names.json")).status, 2);
+  writeFileSync(p('extra.txt'), 'broken line\n');
+  const malformed = go('--extra-rows', p('extra.txt'), '--held', p('held.txt'));
+  assert.equal(malformed.status, 2);
+  assert.match(malformed.stderr, /extra\.txt:1: expected/);
 });
