@@ -1449,6 +1449,7 @@ only when the PDB names that key at exactly that rva. A different address, a nam
 already made a row for is dropped: the summary names it, the job warns, and nothing is published for it. A line for another CL is
 ignored, so a new build needs new lines checked against its own PDB. These keys are not in `ci/server-function-keys.txt`, so a build
 without one of their rows raises no alert. The PDB check matches the qualified name, so any overload passes it: pin the address of the overload you mean.
+A key may also be a constructor (`Class::Class(Label)`, the label is a note only), a function template (`UWorld::GetSubsystem<UFoo>`) or a member of a class template (`TSet<A,B>::Remove`); a template is read from dbghelp's text with `class` and `struct` words and spaces ignored. Any other shape is dropped with a warning.
 
 A key of `ci/server-function-keys.txt` with no row also raises a pipeline alert; every other row is made and
 uploaded as usual. The job `server-row-alert` runs after a good `server-map` (`ci/pipeline-alert.mjs rows`) and

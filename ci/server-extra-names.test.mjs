@@ -11,8 +11,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseExtraRows } from './server-scan-rows.mjs';
-import { createMultiParser, extraNames } from './server-extra-names.mjs';
+import { parseExtraRows, planExtraRows } from './server-scan-rows.mjs';
+import { createMultiParser, extraNames, parseExtraKey } from './server-extra-names.mjs';
 import { parseSymbol } from './symbol-lookup.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,9 +51,9 @@ test('names: only the lines of this CL are looked up, and with none the PDB is n
 });
 
 test('names: a key that is not a plain qualified name is reported unsupported and never looked up', async () => {
-  const r = rows('TBox<int>::Add | 1 | 0x10\nFWeak::operator=(FObjectPtr) | 1 | 0x20\nUExample::FirstCall | 1 | 0x1234\n');
+  const r = rows('TBox<int>::Add<int> | 1 | 0x10\nFWeak::operator=(FObjectPtr) | 1 | 0x20\nFoo::Bar(int) | 1 | 0x30\nUExample::FirstCall | 1 | 0x1234\n');
   const out = await extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(LINES), sections: () => SECTIONS });
-  assert.deepEqual(out.unsupported, ['TBox<int>::Add', 'FWeak::operator=(FObjectPtr)']);
+  assert.deepEqual(out.unsupported, ['TBox<int>::Add<int>', 'FWeak::operator=(FObjectPtr)', 'Foo::Bar(int)']);
   assert.deepEqual(Object.keys(out.names), ['UExample::FirstCall']);
 });
 
@@ -84,4 +84,76 @@ test('names: the command writes an empty report without opening anything when th
   const bad = run('--rows', p('rows.txt'), '--cl', '1', '--exe', 'a', '--pdb', 'b', '--out', p('x.json'));
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /rows\.txt:1: expected/);
+});
+
+// The eight keys of ci/server-extra-rows.txt that are not plain names, each with a recorded PDB public symbol (decorated name,
+// dbghelp's text) at section 1 offset (rva - 0x1000).
+const EIGHT = [
+  ['FScriptMapHelper::FScriptMapHelper(FMapProperty,Map)', '??0FScriptMapHelper@@QEAA@PEBVFMapProperty@@PEBX@Z', 'public: __cdecl FScriptMapHelper::FScriptMapHelper(class FMapProperty const *,void const *)'],
+  ['TSet<FGuid,DefaultKeyFuncs<FGuid,0>,FDefaultSetAllocator>::Remove', '?Remove@?$TSet@UFGuid@@U?$DefaultKeyFuncs@UFGuid@@$0A@@@VFDefaultSetAllocator@@@@QEAAXH@Z', 'public: void __cdecl TSet<struct FGuid,struct DefaultKeyFuncs<struct FGuid,0>,class FDefaultSetAllocator>::Remove(int)'],
+  ...['UAuItemDataBaseSubsystem', 'UCrAISpawnRequestSubsystem', 'UCrMassPersistentIDSubsystem', 'UCrMassSaveSubsystem', 'UMassEnemyAiHandlerSubsystem', 'UMassEnemySpawnSubsystem'].map((c) => [
+    `UWorld::GetSubsystem<${c}>`, `??$GetSubsystem@V${c}@@@UWorld@@QEBAPEAV${c}@@XZ`, `public: class ${c} * __cdecl UWorld::GetSubsystem<class ${c}>(void)const `]),
+];
+// Decoys: another instantiation, an outer scope, a longer template argument, another member of the TSet.
+const DECOYS = [
+  ['??$GetSubsystem@VUOther@@@UWorld@@QEBAPEAVUOther@@XZ', 'public: class UOther * __cdecl UWorld::GetSubsystem<class UOther>(void)const '],
+  ['??$GetSubsystem@VUCrMassSaveSubsystem@@@UWorld@UOuter@@QEBAPEAVUCrMassSaveSubsystem@@XZ', 'public: class UCrMassSaveSubsystem * __cdecl UOuter::UWorld::GetSubsystem<class UCrMassSaveSubsystem>(void)const '],
+  ['??$GetSubsystem@VUCrMassSaveSubsystemX@@@UWorld@@QEBAPEAVUCrMassSaveSubsystemX@@XZ', 'public: class UCrMassSaveSubsystemX * __cdecl UWorld::GetSubsystem<class UCrMassSaveSubsystemX>(void)const '],
+  ['?RemoveAt@?$TSet@UFGuid@@U?$DefaultKeyFuncs@UFGuid@@$0A@@@VFDefaultSetAllocator@@@@QEAAXH@Z', 'public: void __cdecl TSet<struct FGuid,struct DefaultKeyFuncs<struct FGuid,0>,class FDefaultSetAllocator>::RemoveAt(int)'],
+];
+const eightPdb = () => {
+  const lines = [];
+  const text = new Map(DECOYS);
+  EIGHT.forEach(([, d, u], i) => { lines.push(...rec(d, 1, 0x100 + i * 0x10)); text.set(d, u); });
+  DECOYS.forEach(([d], i) => lines.push(...rec(d, 1, 0x800 + i * 0x10)));
+  return { lines, undecorate: (names) => names.map((n) => text.get(n) ?? '') };
+};
+const rvaOf = (i) => 0x1100 + i * 0x10;
+const hex8 = (n) => '0x' + n.toString(16).toUpperCase().padStart(8, '0');
+
+test('names: each of the eight spellings is matched at its own rva and no decoy counts', async () => {
+  const { lines, undecorate } = eightPdb();
+  const r = rows(EIGHT.map(([k], i) => `${k} | 1 | 0x${rvaOf(i).toString(16)}`).join('\n'));
+  const out = await extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(lines), sections: () => SECTIONS, undecorate });
+  assert.deepEqual(out.unsupported, []);
+  EIGHT.forEach(([k], i) => assert.deepEqual(out.names[k], [hex8(rvaOf(i))], k));
+});
+
+test('names: the eight keys are kept at the right rva, dropped at a wrong one', async () => {
+  const { lines, undecorate } = eightPdb();
+  const mk = (shift) => rows(EIGHT.map(([k], i) => `${k} | 1 | 0x${(rvaOf(i) + shift).toString(16)}`).join('\n'));
+  const run = async (r) => planExtraRows(r, 1, { pdbNames: await extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(lines), sections: () => SECTIONS, undecorate }) });
+  const good = await run(mk(0));
+  assert.equal(good.rows.length, 8);
+  assert.equal(good.dropped.length, 0);
+  const bad = await run(mk(0x4));
+  assert.equal(bad.rows.length, 0);
+  assert.equal(bad.dropped.length, 8);
+  assert.match(bad.dropped[0].reason, /not at/);
+});
+
+test('names: plain keys still work beside the new spellings, and a held key is still refused', async () => {
+  const { lines, undecorate } = eightPdb();
+  const r = rows(`UExample::FirstCall | 1 | 0x1234\n${EIGHT[2][0]} | 1 | 0x${rvaOf(2).toString(16)}\n`);
+  const names = await extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump([...LINES, ...lines]), sections: () => SECTIONS, undecorate });
+  const plan = planExtraRows(r, 1, { pdbNames: names, held: new Set([EIGHT[2][0]]) });
+  assert.deepEqual(plan.rows.map((x) => x.key), ['UExample::FirstCall']);
+  assert.match(plan.dropped[0].reason, /held/);
+});
+
+test('names: a template the PDB lacks or dbghelp cannot read is not guessed', async () => {
+  const r = rows('UWorld::GetSubsystem<UCrMassSaveSubsystem> | 1 | 0x1100\n');
+  const none = await extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(LINES), sections: () => SECTIONS, undecorate: () => [] });
+  assert.deepEqual(none.names, { 'UWorld::GetSubsystem<UCrMassSaveSubsystem>': [] });
+  const lines = rec(EIGHT[5][1], 1, 0x100);
+  await assert.rejects(extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(lines), sections: () => SECTIONS, undecorate: (n) => n.map(() => '') }), /could not undecorate/);
+});
+
+test('names: a constructor key passes only for a constructor of that class', async () => {
+  const r = rows(`${EIGHT[0][0]} | 1 | 0x1100\n`);
+  const lines = [...rec('?FScriptMapHelper@@QEAAXXZ', 1, 0x100), ...rec('??0FScriptMapHelperX@@QEAA@XZ', 1, 0x200)];
+  const out = await extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(lines), sections: () => SECTIONS, undecorate: () => [] });
+  assert.deepEqual(out.names[EIGHT[0][0]], []);
+  assert.equal(parseExtraKey('Foo::Bar(int)'), null);
+  assert.equal(parseExtraKey('A::B(X)'), null);
 });

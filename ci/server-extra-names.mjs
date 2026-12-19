@@ -6,19 +6,22 @@
 //
 // The report is { schema, cl, names: { key: ["0x<rva>", ...] }, unsupported: [key] }: for each key, the start address of every
 // public code symbol of the PDB whose name is that qualified function (the same name match as ci/symbol-lookup.mjs, any overload).
-// A key that is not a plain qualified name (templates, operators, argument lists) goes to `unsupported`; the converter drops it.
+// Three more spellings are looked up: a constructor with a label for its arguments (`A::A(Label,Label)`, the label is only a
+// note, any constructor of the class at the pinned rva passes), a function template (`UWorld::GetSubsystem<UFoo>`) and a member of a
+// class template (`TSet<A,B>::Remove`). A template is judged on its undecorated text from dbghelp, with class/struct/enum
+// words and spaces ignored. A key of any other shape (operators, nested templates, other argument lists) goes to `unsupported`; the converter drops it.
 // Exit 0: report written. Exit 1: the PDB or exe could not be read, or a usage error. Nothing is written then.
 
 import { closeSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { createPublicsParser, findPdbutil, locate, parseSymbol, readPublics, readSections } from './symbol-lookup.mjs';
+import { createPublicsParser, findPdbutil, locate, matchKind, parseSymbol, readPublics, readSections, undecorate } from './symbol-lookup.mjs';
 import { parseExtraRows } from './server-scan-rows.mjs';
 
 const hex = (n) => '0x' + n.toString(16).toUpperCase().padStart(8, '0');
 
 // One pass over the PDB for many keys: every key has its own parser, every line goes to all of them.
 export function createMultiParser(symbols) {
-  const parsers = symbols.map((s) => ({ s, p: createPublicsParser(s.parts) }));
+  const parsers = symbols.map((s) => ({ s, p: createPublicsParser(s.parts, s.match) }));
   return {
     feed(line) { for (const { p } of parsers) p.feed(line); },
     result: () => {
@@ -36,21 +39,91 @@ export function endsScopes(decorated, parts) {
   return decorated.startsWith(`?${name}@${scopes.map((x) => `${x}@`).join('')}@`);
 }
 
-// io.readPublics(pdb, parser) runs the dump (injectable for tests); io.sections(exe) reads the exe's section table.
+const IDENT = '[A-Za-z_][A-Za-z0-9_]*';
+const SEGMENT_RX = new RegExp(`^(${IDENT})(?:<([A-Za-z0-9_,<>:*&]+)>)?$`);
+const CTOR_RX = new RegExp(`^(${IDENT}(?:::${IDENT})*)\\(([A-Za-z0-9_,]*)\\)$`);
+
+// Splits at the '::' outside <...>; null when the brackets do not balance.
+function splitScopes(text) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '<') depth++;
+    else if (text[i] === '>' && --depth < 0) return null;
+    else if (depth === 0 && text.startsWith('::', i)) { out.push(text.slice(from, i)); from = i + 2; i++; }
+  }
+  if (depth !== 0) return null;
+  out.push(text.slice(from));
+  return out;
+}
+
+// dbghelp's text for a template, and the key, with class/struct/enum/union words and the spaces around punctuation removed.
+const normalize = (s) => s.replace(/\b(?:class|struct|enum|union)\s+/g, '').replace(/\s*([<>,*&()])\s*/g, '$1');
+
+// The key as a function name in the undecorated text: at a word start, and followed by its argument list.
+function namesFunction(undecorated, key) {
+  const text = normalize(undecorated);
+  for (let at = text.indexOf(key); at !== -1; at = text.indexOf(key, at + 1)) {
+    if ((at === 0 || text[at - 1] === ' ') && text[at + key.length] === '(') return true;
+  }
+  return false;
+}
+
+// How the PDB is searched for a key: { text, parts, match(decorated) -> kind|null, accepts(decorated, undecorated) -> bool,
+// undecorated: bool }, or null for a key of another shape. `match` picks the candidate public symbols; `accepts` decides each one.
+export function parseExtraKey(key) {
+  try {
+    const { text, parts } = parseSymbol(key);
+    return { text, parts, match: (d) => matchKind(d, parts), accepts: (d) => endsScopes(d, parts), undecorated: false };
+  } catch { /* not a plain name */ }
+  const ctor = CTOR_RX.exec(key);
+  if (ctor) {
+    const klass = ctor[1].split('::');
+    const name = klass[klass.length - 1];
+    if (klass.length < 2 || klass[klass.length - 2] !== name) return null;
+    const scopes = klass.slice(0, -2).reverse().map((x) => `${x}@`).join('');
+    const prefix = `??0${name}@${scopes}@`;
+    return { text: key, parts: klass, match: (d) => (d.startsWith(prefix) ? 'function' : null), accepts: () => true, undecorated: false };
+  }
+  if (key.length > 200 || !key.includes('<')) return null;
+  const segs = splitScopes(key);
+  const seg = segs?.map((x) => SEGMENT_RX.exec(x));
+  if (!seg || seg.some((x) => !x)) return null;
+  const templated = seg.filter((x) => x[2] !== undefined).length;
+  const last = seg[seg.length - 1];
+  const prev = seg[seg.length - 2];
+  let prefix;
+  if (last[2] !== undefined && templated === 1) prefix = `??$${last[1]}@`;
+  else if (last[2] === undefined && prev?.[2] !== undefined && templated === 1) prefix = `?${last[1]}@?$${prev[1]}@`;
+  else return null;
+  return { text: key, parts: segs, match: (d) => (d.startsWith(prefix) ? 'function' : null), accepts: (_d, u) => namesFunction(u, key), undecorated: true };
+}
+
+// io.readPublics(pdb, parser) runs the dump (injectable for tests); io.sections(exe) reads the exe's section table;
+// io.undecorate(names) is dbghelp's text for decorated names (a template key is judged on it).
 export async function extraNames({ rows, cl, exe, pdb }, io = {}) {
   const mine = rows.filter((r) => r.cl === Number(cl));
   const out = { schema: 1, cl: Number(cl), names: {}, unsupported: [] };
   const symbols = [];
   for (const key of [...new Set(mine.map((r) => r.key))]) {
-    try { symbols.push(parseSymbol(key)); } catch { out.unsupported.push(key); }
+    const s = parseExtraKey(key);
+    if (s) symbols.push(s); else out.unsupported.push(key);
   }
   if (!symbols.length) return out;
   const parser = createMultiParser(symbols);
   await (io.readPublics ?? ((p, pr) => readPublics(findPdbutil(), p, null, { parser: pr })))(pdb, parser);
   const sections = (io.sections ?? readExeSections)(exe);
-  for (const r of parser.result().byKey) {
-    const parts = symbols.find((x) => x.text === r.key).parts;
-    const at = r.matches.filter((m) => m.kind === 'function' && endsScopes(m.decorated, parts)).map((m) => locate(sections, m.segment, m.offset, 0).rva);
+  const results = parser.result().byKey;
+  const toJudge = [...new Set(results.flatMap((r) => (symbols.find((x) => x.text === r.key).undecorated ? r.matches.map((m) => m.decorated) : [])))];
+  const declared = (io.undecorate ?? undecorate)(toJudge);
+  if (declared.length !== toJudge.length) throw new Error('undecorating returned the wrong number of names');
+  const blank = toJudge.find((_, i) => !declared[i]);
+  if (blank) throw new Error(`dbghelp could not undecorate the template match ${blank.slice(0, 120)}`);
+  const text = new Map(toJudge.map((d, i) => [d, declared[i]]));
+  for (const r of results) {
+    const s = symbols.find((x) => x.text === r.key);
+    const at = r.matches.filter((m) => m.kind === 'function' && s.accepts(m.decorated, text.get(m.decorated))).map((m) => locate(sections, m.segment, m.offset, 0).rva);
     out.names[r.key] = [...new Set(at)].sort((a, b) => a - b).map(hex);
   }
   return out;

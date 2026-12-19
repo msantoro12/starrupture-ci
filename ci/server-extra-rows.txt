@@ -1,7 +1,8 @@
 # Extra server rows: address-only function rows for keys the loader's scanner does not look up, so no scan makes them.
 # A reviewer pins each one here, and only for the one server build it was measured on:
 #   <key> | <CL> | <rva>
-# <key> is a plain qualified function name (Class::Function, letters, digits and underscore), <rva> the function's start as 0x hex.
+# <key> is a qualified function name (Class::Function), a constructor with an argument label (Class::Class(Label,Label)), a function
+# template (UWorld::GetSubsystem<UFoo>) or a member of a class template (TSet<A,B>::Remove); <rva> is the function's start as 0x hex.
 # sr-server-check.yml reads the PDB for every line of the build's CL (ci/server-extra-names.mjs). ci/server-scan-rows.mjs keeps a
 # line only when the PDB names that key at exactly that rva. A different address, a name the PDB lacks, a held key
 # (ci/held-keys.txt) or a key the scan already made a row for is dropped, named in the job summary and warned about, and never published.
@@ -9,7 +10,7 @@
 # A key added here is not in ci/server-function-keys.txt, so a build without its row is not reported as missing.
 #
 # Replay plugin: the 39 function rows measured on the 131596 dedicated-server exe and its PDB.
-# Eight of them (a constructor with arguments, a TSet template and six UWorld::GetSubsystem templates) are not plain names, so the reader drops them with a warning.
+# Eight of them (a constructor, a TSet member and six UWorld::GetSubsystem templates) are template or constructor spellings; the PDB check reads them like the rest.
 ACrCharacterPlayerBase::LoadPlayerCharacterData | 131596 | 0x6E949C0
 ACrGameModeBase::PreLoginAsync | 131596 | 0x6EECB90
 ACrGameStateBase::GetCharacterPlayerSaveData | 131596 | 0x6ED3070
