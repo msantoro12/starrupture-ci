@@ -136,7 +136,7 @@ test('trust: the scanner and the layout check hold no secret; the TEST key is re
 });
 
 test('no run block takes an expression: every input and output reaches a script through env', () => {
-  assert.equal(runSteps(windows).length, 12, 'every run step of the Windows jobs was found');
+  assert.equal(runSteps(windows).length, 13, 'every run step of the Windows jobs was found');
   assert.equal(runSteps(map).length, 13, 'every run step of server-map was found');
   assert.equal(runSteps(publish).length, 10, 'every run step of server-publish was found');
   for (const r of runSteps(wf)) assert.ok(!r.includes('${{'), r.split('\n').find((l) => l.includes('${{')));
@@ -208,7 +208,17 @@ test('layout: the committed key list is the one scanned and the one uploaded, an
   assert.ok(check.includes('$summary.failing -gt 0') && check.includes('::warning title=Layout keys::'));
 });
 
-test('result: server-result.json carries the identity, only four files are uploaded, and the build id is handed on', () => {
+test('extra rows: the PDB names report is made through env only, before the result step, and is checked and uploaded', () => {
+  const check = job(wf, 'server-layout');
+  const step = stepOf(check, 'Look up the extra rows in the PDB');
+  assert.ok(step.includes('node ci/server-extra-names.mjs --rows ci/server-extra-rows.txt --cl $env:CL_NUMBER --exe $env:EXE_PATH --pdb $env:PDB_PATH --out out/server-extra-names.json'));
+  assert.ok(!step.slice(step.indexOf('run: |')).includes('${{'), 'no expression inside the run block');
+  assert.ok(step.includes('if ($LASTEXITCODE -ne 0) { throw'), 'a failed lookup fails the job');
+  assert.ok(check.indexOf('- name: Look up the extra rows') < check.indexOf('- name: Write the result'), 'the lookup runs before the result step');
+  assert.ok(check.includes("'server-scan.json', 'server-extra-names.json') {"), 'the result step requires the report');
+  assert.ok(check.includes('"pdb_path=$pdb" >> $env:GITHUB_OUTPUT'), 'the exe step hands the PDB path on');
+});
+test('result: server-result.json carries the identity, only five files are uploaded, and the build id is handed on', () => {
   const check = job(wf, 'server-layout');
   for (const k of ['schema        = 1', 'buildId', 'cl            =', 'imageStamp', 'imageSize', 'exeSha256', 'pdbName', 'scannerSha256', 'serverScannerSha256', 'keyCount', 'layoutRows', 'layoutExit', 'scanExit']) {
     assert.ok(check.includes(k), k);
@@ -216,7 +226,7 @@ test('result: server-result.json carries the identity, only four files are uploa
   const up = check.slice(check.lastIndexOf('- name: Upload the result'));
   assert.match(up, /name: server-check-\$\{\{ steps\.dl\.outputs\.build_id \|\| inputs\.buildid \}\}\n/);
   const paths = up.slice(up.indexOf('path: |\n') + 8, up.indexOf('if-no-files-found')).split('\n').map((l) => l.trim()).filter(Boolean);
-  assert.deepEqual(paths, ['out/server-result.json', 'out/server-layout.json', 'out/layout-keys.txt', 'out/server-scan.json']);
+  assert.deepEqual(paths, ['out/server-result.json', 'out/server-layout.json', 'out/layout-keys.txt', 'out/server-scan.json', 'out/server-extra-names.json']);
   assert.ok(!/upload-artifact[^\n]*\n(?:.*\n)*?\s+path: .*(?:install_dir|srds|\.pdb|\.exe)/.test(check), 'no game file, PDB or log leaves the runner');
   assert.ok(check.includes('GITHUB_STEP_SUMMARY'));
   assert.match(check, /\n {4}outputs:\n {6}build_id: \$\{\{ steps\.dl\.outputs\.build_id \}\}\n/, 'the installed build id is what the next jobs name the artifact by');
@@ -251,6 +261,8 @@ test('server-map: the version object map header from the result, on the verified
   const conv = stepOf(map, 'Make the function and global rows from the scan');
   assert.ok(conv.includes('server-scan-rows.mjs chk/server-scan.json --result chk/server-result.json --keys tool/ci/server-function-keys.txt') && conv.includes('--out out/server-scan-rows.json'));
   assert.ok(conv.includes('--aliases tool/ci/server-name-aliases.txt'), 'the reviewed name aliases are passed to the converter');
+  assert.ok(conv.includes('--extra-rows tool/ci/server-extra-rows.txt') && conv.includes('--held tool/ci/held-keys.txt') && conv.includes('--extra-names chk/server-extra-names.json'),
+    'the pinned extra rows, the held keys and the PDB names report are passed to the converter');
   assert.ok(conv.includes('>> "$GITHUB_STEP_SUMMARY"'), 'the converter summary is appended to the job summary');
   assert.ok(map.indexOf('- name: Make the function and global rows from the scan') < map.indexOf('- name: Write the build line'), 'the rows are made before the header step reads them');
   const take = stepOf(map, 'Take the published server file as the base');
