@@ -118,8 +118,10 @@ export async function extraNames({ rows, cl, exe, pdb }, io = {}) {
   const toJudge = [...new Set(results.flatMap((r) => (symbols.find((x) => x.text === r.key).undecorated ? r.matches.map((m) => m.decorated) : [])))];
   const declared = (io.undecorate ?? undecorate)(toJudge);
   if (declared.length !== toJudge.length) throw new Error('undecorating returned the wrong number of names');
-  const blank = toJudge.find((_, i) => !declared[i]);
-  if (blank) throw new Error(`dbghelp could not undecorate the template match ${blank.slice(0, 120)}`);
+  // One name dbghelp cannot read is not accepted (it can never match); every name blank means the tool is broken.
+  const blanks = toJudge.filter((_, i) => !declared[i]);
+  if (blanks.length && blanks.length === toJudge.length) throw new Error(`dbghelp could not undecorate any template match, such as ${blanks[0].slice(0, 120)}`);
+  if (blanks.length) process.stderr.write(`server-extra-names: dbghelp could not undecorate ${blanks.length} of ${toJudge.length} template candidates; they are not matched\n`);
   const text = new Map(toJudge.map((d, i) => [d, declared[i]]));
   for (const r of results) {
     const s = symbols.find((x) => x.text === r.key);
@@ -152,7 +154,7 @@ export async function main(argv) {
     const rows = parseExtraRows(readFileSync(o.rows, 'utf8'), o.rows);
     const out = await extraNames({ rows, cl: o.cl, exe: o.exe, pdb: o.pdb });
     writeFileSync(o.out, JSON.stringify(out, null, 2) + '\n');
-    process.stdout.write(`server-extra-names: CL-${o.cl}: ${Object.keys(out.names).length} keys looked up, ${out.unsupported.length} not plain names\n`);
+    process.stdout.write(`server-extra-names: CL-${o.cl}: ${Object.keys(out.names).length} keys looked up, ${out.unsupported.length} of a shape it cannot look up\n`);
     return 0;
   } catch (e) {
     process.stderr.write(`server-extra-names: ${e.message}\n`);

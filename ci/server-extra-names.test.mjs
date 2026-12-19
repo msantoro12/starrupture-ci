@@ -146,7 +146,13 @@ test('names: a template the PDB lacks or dbghelp cannot read is not guessed', as
   const none = await extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(LINES), sections: () => SECTIONS, undecorate: () => [] });
   assert.deepEqual(none.names, { 'UWorld::GetSubsystem<UCrMassSaveSubsystem>': [] });
   const lines = rec(EIGHT[5][1], 1, 0x100);
-  await assert.rejects(extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(lines), sections: () => SECTIONS, undecorate: (n) => n.map(() => '') }), /could not undecorate/);
+  await assert.rejects(extraNames({ rows: r, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(lines), sections: () => SECTIONS, undecorate: (n) => n.map(() => '') }), /could not undecorate any/);
+  // One blank among good names only costs that candidate.
+  const { lines: eight, undecorate } = eightPdb();
+  const two = rows(`${EIGHT[2][0]} | 1 | 0x${rvaOf(2).toString(16)}\n${EIGHT[3][0]} | 1 | 0x${rvaOf(3).toString(16)}\n`);
+  const out = await extraNames({ rows: two, cl: 1, exe: 'x', pdb: 'y' }, { readPublics: dump(eight), sections: () => SECTIONS, undecorate: (n) => undecorate(n).map((t) => (t.includes('UCrAISpawnRequestSubsystem') ? '' : t)) });
+  assert.deepEqual(out.names[EIGHT[2][0]], [hex8(rvaOf(2))]);
+  assert.deepEqual(out.names[EIGHT[3][0]], []);
 });
 
 test('names: a constructor key passes only for a constructor of that class', async () => {

@@ -453,7 +453,7 @@ test('extra rows: an address the PDB does not give the key drops the row and nam
 test('extra rows: a key the PDB has no function for, or cannot look up, or a missing PDB report, drops the row', () => {
   assert.match(extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(CL_OLD, {})).extra.dropped[0].reason, /no function with this name/);
   assert.match(extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(CL_OLD, { [XA]: [] })).extra.dropped[0].reason, /no function with this name/);
-  assert.match(extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(CL_OLD, {}, [XA])).extra.dropped[0].reason, /not a plain qualified function name/);
+  assert.match(extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, names(CL_OLD, {}, [XA])).extra.dropped[0].reason, /shape the PDB check cannot look up/);
   const none = extraConvert(`${XA} | ${CL_OLD} | 0x10\n`, null);
   assert.match(none.extra.dropped[0].reason, /no PDB name report/);
   assert.ok(!none.rows.some((r) => r.key === XA));
