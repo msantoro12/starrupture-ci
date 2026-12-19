@@ -9,6 +9,7 @@
 # A key added here is not in ci/server-function-keys.txt, so a build without its row is not reported as missing.
 #
 # Replay plugin: the 39 function rows measured on the 131596 dedicated-server exe and its PDB.
+# Eight of them (a constructor with arguments, a TSet template and six UWorld::GetSubsystem templates) are not plain names, so the reader drops them with a warning.
 ACrCharacterPlayerBase::LoadPlayerCharacterData | 131596 | 0x6E949C0
 ACrGameModeBase::PreLoginAsync | 131596 | 0x6EECB90
 ACrGameStateBase::GetCharacterPlayerSaveData | 131596 | 0x6ED3070
