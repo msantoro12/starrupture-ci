@@ -5,8 +5,8 @@
       "name": "StarRupture",
       "branches": {
         "public": {
-          "buildid": "26750759",
-          "timeupdated": 1795080048
+          "buildid": "27251815",
+          "timeupdated": 1796820399
         },
         "public_test_branch": {
           "buildid": "26271156",
@@ -22,8 +22,8 @@
       "name": "StarRupture Dedicated Server",
       "branches": {
         "public": {
-          "buildid": "25642172",
-          "timeupdated": 1791183334
+          "buildid": "27247824",
+          "timeupdated": 1796820419
         }
       }
     }
