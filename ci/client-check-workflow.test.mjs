@@ -2197,6 +2197,14 @@ test('loader table: no table at all, or a failure that is not a 404, stops the s
   assert.notEqual(tableFetch({ files: { 'core/layout_table.generated.h': 'OLD' }, fail: { [VMAP_FILE]: 503 } }).r.status, 0);
 });
 
+// GitHub answers 503 for minutes at a time; one such answer must not cost a build its stored layout.
+test('loader downloads: every fetch of a loader file or commit retries', () => {
+  const lines = wf.split('\n');
+  const calls = lines.map((l, n) => (/Invoke-(WebRequest|RestMethod)\b.*(\$url\b|raw\.githubusercontent|\/commits\/\$\(\$env:LOADER_REF\))/.test(l) ? l + (l.endsWith('`') ? lines[n + 1] : '') : null)).filter(Boolean);
+  assert.equal(calls.length, 4, calls.join('\n'));
+  for (const c of calls) assert.match(c, /-MaximumRetryCount [1-9]\d* -RetryIntervalSec [1-9]\d*/, c);
+});
+
 // ---- Carried rows: the carry scan in the check job, assemble and the completeness gate in map mode ----
 
 test('carry: the check job scans the base header against the new exe after the login cache is gone, and reports from the JSON', () => {

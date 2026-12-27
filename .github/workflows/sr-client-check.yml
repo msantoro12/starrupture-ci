@@ -1830,10 +1830,10 @@ jobs:
               if (Test-Path "$work\src\build\Client Release\Plugins\*.dll") { throw 'the source already holds a DLL in its build output folder' }
               $psdk = Get-Source $env:PLUGIN_SDK_REPO $env:PLUGIN_SDK_REF "$work\plugin-sdk"
               $gsdk = Get-Source $env:GAME_SDK_REPO $env:GAME_SDK_REF "$work\game-sdk"
-              $loader = (Invoke-RestMethod -Uri "https://api.github.com/repos/$($env:LOADER_REPO)/commits/$($env:LOADER_REF)" -TimeoutSec 60 -Headers @{ Authorization = "Bearer $token" }).sha
+              $loader = (Invoke-RestMethod -Uri "https://api.github.com/repos/$($env:LOADER_REPO)/commits/$($env:LOADER_REF)" -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30 -Headers @{ Authorization = "Bearer $token" }).sha
               if ($loader -notmatch '^[0-9a-f]{40}$') { throw "no commit for $($env:LOADER_REPO)@$($env:LOADER_REF)" }
               Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$($env:LOADER_REPO)/$loader/StarRupture-ModLoader-Core/plugins/plugin_interface.h" `
-                -OutFile "$work\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60
+                -OutFile "$work\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30
               $sln = @(Get-ChildItem "$work\src" -File -Filter *.sln)
               if ($sln.Count -ne 1) { throw "expected one solution at the repository root, found $($sln.Count)" }
               if (-not $msbuild) { $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1 }
@@ -2218,7 +2218,7 @@ jobs:
           # kBuiltCL of its version map. A loader from before that has core/layout_table.generated.h alone, so a
           # table that is not there (404) falls back to that name; any other failure stops the step.
           function Get-LoaderFile([string]$url, [string]$out) {
-            try { Invoke-WebRequest -Uri $url -OutFile $out -TimeoutSec 60; $true }
+            try { Invoke-WebRequest -Uri $url -OutFile $out -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30; $true }
             catch {
               $resp = $_.Exception.PSObject.Properties['Response']
               if ($resp -and $resp.Value -and [int]$resp.Value.StatusCode -eq 404) { $false } else { throw }
@@ -2534,7 +2534,7 @@ jobs:
               if ($meta.gameSdkRepo -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-Game-SDK$') { throw 'plugin.json does not name an allowed Game SDK repository' }
               Get-Source $meta.gameSdkRepo $meta.gameSdk "$d\game-sdk"
               Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$($meta.loaderRepo)/$($meta.loaderInterface)/StarRupture-ModLoader-Core/plugins/plugin_interface.h" `
-                -OutFile "$d\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60
+                -OutFile "$d\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30
               $sln = @(Get-ChildItem "$d\src" -File -Filter *.sln)
               if ($sln.Count -ne 1) { throw "expected one solution at the repository root, found $($sln.Count)" }
               # A DLL committed where the build writes its output would pass as built here.
