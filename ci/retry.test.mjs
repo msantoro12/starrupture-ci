@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -73,4 +73,22 @@ test('retry: the calls of one step share the 10 minutes', { skip: !powershell },
   const x = run([attempt('(New-HttpFailure 503)'), attempt('(New-HttpFailure 503)')].join('\n'));
   assert.equal(x.waits, '15,30,60,120,180,195', x.text);
   assert.equal(x.tries, 8);
+});
+
+test('every step that loads retry.ps1 runs after its own job checked it out to that folder', () => {
+  const file = join(dirname(script), '..', '.github', 'workflows', 'sr-client-check.yml');
+  const jobs = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split(/\n(?=  [\w-]+:\n)/);
+  let loads = 0;
+  for (const job of jobs) {
+    const steps = job.split(/\n(?=      - )/);
+    steps.forEach((step, i) => {
+      for (const [, folder] of step.matchAll(/^\s*\. \.\\([\w-]+)\\ci\\retry\.ps1\s*$/gm)) {
+        loads++;
+        const checkedOut = steps.slice(0, i).some((s) =>
+          new RegExp(`^ +path: ${folder}$`, 'm').test(s) && /^ +sparse-checkout: \|\n(?: {12}.*\n)*? {12}ci\/retry\.ps1$/m.test(s));
+        assert.ok(checkedOut, `${job.trim().split(':')[0]}: ${folder} is loaded without a checkout of ci/retry.ps1`);
+      }
+    });
+  }
+  assert.equal(loads, 3);
 });
