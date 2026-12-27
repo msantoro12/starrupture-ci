@@ -580,11 +580,14 @@ export function applyPlan(files, plan) {
 //   wrong      the source matches neither build.
 //   changed    the member's size or bool mask differs between the builds.
 //   missing    the member is gone from the checked build (renamed or removed).
-//   unanchored the anchor matches nothing in the source: the check is stale.
+//   unanchored the anchor matches nothing in the source: nothing was compared
+//              with the source. The layout report is still checked (missing,
+//              changed, and wrong against the line's built values).
 //   unchecked  the offsets could not be checked (no layout report, or the step
 //              crashed): the plugin fails, it never passes by default.
 //
-// Every state but ok fails the plugin; only patch is fixed by apply.
+// Every state but ok and unanchored (a warning) fails the plugin; only patch is
+// fixed by apply.
 
 const OFFSET_VALUE = '(0[xX][0-9A-Fa-f]+|\\d+)';
 
@@ -659,9 +662,18 @@ export function checkOffsets(files, entries, { target, reference = null, targetP
   for (const e of entries.filter((x) => x.compiled)) {
     const base = { key: e.key, anchor: e.anchor };
     const sites = anchorSites(files, e.compiled);
-    if (!sites.length) { results.push({ ...base, state: 'unanchored', reason: `the anchor matches nothing in ${e.compiled.file}` }); continue; }
     const t = layoutMember(target, e.key);
     const r = reference ? layoutMember(reference, e.key) : null;
+    if (!sites.length) {
+      const found = (state, reason) => results.push({ ...base, state, reason, target: t, reference: r });
+      const gone = !t || t.result !== 'OK';
+      if (gone) found('missing', `${e.key} is ${t ? t.result : 'not in the layout report'} on the checked build`);
+      else if (r && r.result === 'OK' && (r.size !== t.size || r.boolMask !== t.boolMask)) found('changed', `size or bool mask differs between the builds (public ${r.size}/${r.boolMask}, checked ${t.size}/${t.boolMask})`);
+      // The PDB size of a key with built values is not the plugin's (field-rows.mjs).
+      else if (e.built && (e.built.offset !== t.offset || e.built.mask !== t.boolMask)) found('wrong', `the build has offset ${t.offset}, bool mask ${t.boolMask}; the built values are ${e.built.offset}, ${e.built.mask}`);
+      else found('unanchored', `the anchor matches nothing in ${e.compiled.file}`);
+      continue;
+    }
     for (const s of sites) {
       const row = { ...base, file: s.path, line: s.line, source: s.value, target: t, reference: r };
       const set = (state, reason, to) => results.push({ ...row, state, ...(reason ? { reason } : {}), ...(to === undefined ? {} : { to }) });
@@ -682,11 +694,12 @@ export function checkOffsets(files, entries, { target, reference = null, targetP
     if (x.state !== 'patch') continue;
     if (!plan.some((p) => p.key === x.key && p.anchor === x.anchor && p.old === x.source)) plan.push({ key: x.key, anchor: x.anchor, old: x.source, new: x.to });
   }
-  const blocked = results.filter((x) => x.state !== 'ok' && x.state !== 'patch')
+  const passes = (x) => x.state === 'ok' || x.state === 'unanchored';
+  const blocked = results.filter((x) => !passes(x) && x.state !== 'patch')
     .map((x) => ({ key: x.key, state: x.state, reason: x.reason }));
   const counts = {};
   for (const x of results) counts[x.state] = (counts[x.state] || 0) + 1;
-  return { status: results.length ? (results.every((x) => x.state === 'ok') ? 'ok' : 'fail') : 'none', counts, results, plan, blocked };
+  return { status: results.length ? (results.every(passes) ? 'ok' : 'fail') : 'none', counts, results, plan, blocked };
 }
 
 // Rewrites the number at each site that reads plan.old to plan.new. Returns the
@@ -788,7 +801,7 @@ export function verdictOf(applied, { target = null, reference = null, offsetsAft
       for (const x of bad) fail(`${o.key}: still ${x.state} after the rewrite${x.reason ? ` (${x.reason})` : ''}`);
     }
     const rewritten = new Set(offs.map((o) => `${o.key}\n${o.anchor}`));
-    offsetsLeft = after.filter((x) => x.state !== 'ok' && !rewritten.has(`${x.key}\n${x.anchor}`)).length;
+    offsetsLeft = after.filter((x) => x.state !== 'ok' && x.state !== 'unanchored' && !rewritten.has(`${x.key}\n${x.anchor}`)).length;
   }
   if (out.reasons.length) return out;
   return { ...out, verdict: stillFailing.length || offsetsLeft ? 'PARTIAL' : 'FIXED' };
