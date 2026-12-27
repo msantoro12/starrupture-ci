@@ -3,6 +3,7 @@
 //
 //   node ci/layout-store.mjs record --out <record.json> --result <result.json> --scanner <scanner.json> --layout <layout-target.json>
 //        --run <run id> --sha <workflow sha> [--at <time>] [--existing <record.json> --release <release.json>]
+//   node ci/layout-store.mjs stored --release <release.json> --dir <downloaded assets> --buildid <live build id> --checked <checked build id or "">
 //   node ci/layout-store.mjs reference <header> --record <record.json> --release <release.json> --cl <target CL> --sha256 <target exe sha256>
 //        --native-keys <native-keys.txt> --layout-keys <list> --out <layout report> [--published <dir>] [--sdk-tables <dir>]
 //        [--sdk-differences <file>]
@@ -23,6 +24,9 @@
 //         A stored key with another result is refused too, except where the scanner
 //         now measures more (see remeasured), and the new entry replaces it.
 //         When the result equals the stored asset it writes nothing (exit 0).
+// stored  For a check that left no layout: prints the asset that already holds the layout of --buildid, the build
+//         Steam serves now. Exit 3 says why none counts: another build was checked, no trusted stored record has
+//         that build id, or an asset could not be read, so it cannot be told.
 // reference
 //         Checks a stored record against the header and writes it as a layout
 //         report for field-rows --base. Exit 3 prints the first thing that is
@@ -159,6 +163,28 @@ function trustedAsset(release, releaseName, name, text) {
   }
   if (asset.size !== Buffer.byteLength(text)) throw new MapError(`${name} is not the asset the release lists (size ${Buffer.byteLength(text)}, listed ${asset.size})`);
   return asset;
+}
+
+// The name of the stored asset that holds the layout of the public build `buildid`, or a MapError saying why none
+// counts. `textOf` gives a downloaded asset's text. `checked` is the build the check scanned, '' when it named none.
+export function storedBuild({ release, textOf, buildid, checked }) {
+  if (!/^\d+$/.test(buildid)) throw new MapError(`Whether this build's layout is already stored could not be established: ${JSON.stringify(buildid)} is not a build id`);
+  if (checked && checked !== buildid) throw new MapError(`This check scanned build ${checked}, but Steam now serves build ${buildid} on public`);
+  const unread = [];
+  for (const { name } of release?.assets ?? []) {
+    const cl = /^layout-CL-(\d+)\.json$/.exec(name ?? '')?.[1];
+    if (!cl) continue;
+    try {
+      const text = textOf(name);
+      trustedAsset(release, RELEASE, name, text);
+      const record = readRecord(text, name);
+      if (record.buildid === buildid && record.cl === Number(cl) && record.branch === 'public') return name;
+    } catch (e) {
+      unread.push(e.message);
+    }
+  }
+  if (unread.length) throw new MapError(`Whether build ${buildid} is already stored could not be established: ${unread.join('; ')}`);
+  throw new MapError(`No layout of build ${buildid}, which Steam serves on public now, is stored`);
 }
 
 // A stored record, shape-checked. `what` names it in the message.
@@ -450,6 +476,13 @@ export function main(argv, sdkCheck = SDK_TABLE_CHECK) {
       process.stdout.write(`layout-store: CL-${record.cl} (build ${record.buildid}), ${record.keys.length} keys\n`);
       return EXIT_OK;
     }
+    if (cmd === 'stored') {
+      const o = args(rest);
+      for (const f of ['release', 'dir', 'buildid', 'checked']) if (o[f] === undefined) throw new MapError(`stored needs --${f}`);
+      const name = storedBuild({ release: json(read(o.release), o.release), textOf: (n) => readOrThrow(join(o.dir, n)), buildid: o.buildid, checked: o.checked });
+      process.stdout.write(`${name}, the layout of build ${o.buildid}\n`);
+      return EXIT_OK;
+    }
     if (cmd === 'reference') {
       const [header, ...more] = rest;
       const o = args(more);
@@ -495,7 +528,7 @@ export function main(argv, sdkCheck = SDK_TABLE_CHECK) {
     if (!(e instanceof MapError) && !(e instanceof ParseError)) throw e;
     process.stderr.write(`${e.message}\n`);
     for (const l of warningLines(e.sdkWarnings ?? [])) process.stderr.write(l);
-    return cmd === 'record' || cmd === 'reference' ? EXIT_VIOLATION : EXIT_ERROR;
+    return cmd === 'record' || cmd === 'stored' || cmd === 'reference' ? EXIT_VIOLATION : EXIT_ERROR;
   }
 }
 
