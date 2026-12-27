@@ -1774,7 +1774,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ci-gate
-          sparse-checkout: ci/scan-gate.ps1
+          sparse-checkout: |
+            ci/scan-gate.ps1
+            ci/retry.ps1
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -1813,6 +1815,7 @@ jobs:
             (git -C $dir rev-parse HEAD)
           }
           . .\ci-gate\ci\scan-gate.ps1
+          . .\ci-gate\ci\retry.ps1
           $msbuild = $null
           foreach ($p in @($env:PLAN | ConvertFrom-Json | Where-Object { -not $_.hosted })) {
             # A plugin the gate refuses is not fetched at all; the check below reports it NOT-SCANNED.
@@ -1830,10 +1833,10 @@ jobs:
               if (Test-Path "$work\src\build\Client Release\Plugins\*.dll") { throw 'the source already holds a DLL in its build output folder' }
               $psdk = Get-Source $env:PLUGIN_SDK_REPO $env:PLUGIN_SDK_REF "$work\plugin-sdk"
               $gsdk = Get-Source $env:GAME_SDK_REPO $env:GAME_SDK_REF "$work\game-sdk"
-              $loader = (Invoke-RestMethod -Uri "https://api.github.com/repos/$($env:LOADER_REPO)/commits/$($env:LOADER_REF)" -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30 -Headers @{ Authorization = "Bearer $token" }).sha
+              $loader = (Invoke-WithRetry { Invoke-RestMethod -Uri "https://api.github.com/repos/$($env:LOADER_REPO)/commits/$($env:LOADER_REF)" -TimeoutSec 60 -Headers @{ Authorization = "Bearer $token" } }).sha
               if ($loader -notmatch '^[0-9a-f]{40}$') { throw "no commit for $($env:LOADER_REPO)@$($env:LOADER_REF)" }
-              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$($env:LOADER_REPO)/$loader/StarRupture-ModLoader-Core/plugins/plugin_interface.h" `
-                -OutFile "$work\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30
+              Invoke-WithRetry { Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$($env:LOADER_REPO)/$loader/StarRupture-ModLoader-Core/plugins/plugin_interface.h" `
+                -OutFile "$work\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60 }
               $sln = @(Get-ChildItem "$work\src" -File -Filter *.sln)
               if ($sln.Count -ne 1) { throw "expected one solution at the repository root, found $($sln.Count)" }
               if (-not $msbuild) { $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1 }
@@ -2084,6 +2087,7 @@ jobs:
             ci/layout-diff.mjs
             ci/used-classes.mjs
             ci/native-keys.txt
+            ci/retry.ps1
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -2171,6 +2175,7 @@ jobs:
           # PDB; pdb-diff then counts, per component, what moved between the
           # public build and this one. Keys and numbers only: no PDB names.
           $ErrorActionPreference = 'Stop'
+          . .\ci-tool\ci\retry.ps1
           Set-StrictMode -Version Latest
           $lt = 'ci-tool\ci\layout-table.mjs'
           $scanner = 'scanner\sr-aobscan-client.exe'
@@ -2218,7 +2223,7 @@ jobs:
           # kBuiltCL of its version map. A loader from before that has core/layout_table.generated.h alone, so a
           # table that is not there (404) falls back to that name; any other failure stops the step.
           function Get-LoaderFile([string]$url, [string]$out) {
-            try { Invoke-WebRequest -Uri $url -OutFile $out -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30; $true }
+            try { Invoke-WithRetry { Invoke-WebRequest -Uri $url -OutFile $out -TimeoutSec 60 }; $true }
             catch {
               $resp = $_.Exception.PSObject.Properties['Response']
               if ($resp -and $resp.Value -and [int]$resp.Value.StatusCode -eq 404) { $false } else { throw }
@@ -2448,6 +2453,7 @@ jobs:
           # forks. A released plugin (another author's) gets the patch only;
           # the loader's own patterns stay proposals in the report.
           $ErrorActionPreference = 'Stop'
+          . .\ci-tool\ci\retry.ps1
           Set-StrictMode -Version Latest
           if ($env:APPLY_CONFIDENCE -notin 'high', 'medium') { throw "apply_confidence '$($env:APPLY_CONFIDENCE)' is not high or medium" }
           $tool = 'ci-tool\ci\apply-proposals.mjs'
@@ -2533,8 +2539,8 @@ jobs:
               Get-Source $meta.pluginSdkRepo $meta.pluginSdk "$d\plugin-sdk"
               if ($meta.gameSdkRepo -notmatch '^(msantoro12|StarRupture-ModLoader)/StarRupture-Game-SDK$') { throw 'plugin.json does not name an allowed Game SDK repository' }
               Get-Source $meta.gameSdkRepo $meta.gameSdk "$d\game-sdk"
-              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$($meta.loaderRepo)/$($meta.loaderInterface)/StarRupture-ModLoader-Core/plugins/plugin_interface.h" `
-                -OutFile "$d\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60 -MaximumRetryCount 4 -RetryIntervalSec 30
+              Invoke-WithRetry { Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$($meta.loaderRepo)/$($meta.loaderInterface)/StarRupture-ModLoader-Core/plugins/plugin_interface.h" `
+                -OutFile "$d\plugin-sdk\include\plugin_interface.h" -TimeoutSec 60 }
               $sln = @(Get-ChildItem "$d\src" -File -Filter *.sln)
               if ($sln.Count -ne 1) { throw "expected one solution at the repository root, found $($sln.Count)" }
               # A DLL committed where the build writes its output would pass as built here.
@@ -2705,7 +2711,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: tool
-          sparse-checkout: ci
+          sparse-checkout: |
+            ci
+            .github/sr-pipeline
           persist-credentials: false
 
       - name: Download the scans
@@ -2715,11 +2723,25 @@ jobs:
           path: res
 
       - name: Store the layout
+        id: store
         run: |
           set -euo pipefail
           if [ ! -f res/layout-target.json ] || [ ! -f res/result.json ] || [ ! -f res/scanner.json ]; then
-            echo "::error title=Layout store::the check's artifact has no layout, result or scanner file, so nothing is stored for this build and the next update will hold until this build is checked again while Steam still serves it"
-            exit 1
+            # A check can leave no layout for a build that an earlier check already stored. That build is the one Steam
+            # serves now, asked here and not taken from the artifact; another build's layout never counts.
+            missing="the check's artifact has no layout, result or scanner file, so this run stores nothing"
+            unknown="Whether this build's layout is already stored could not be established:"
+            fail() { echo "::error title=Layout store::$missing. $1 Check this build again while Steam still serves it, or the next update may hold."; exit 1; }
+            live="$(node tool/.github/sr-pipeline/poll-steam.mjs --live-buildid public)" || fail "$unknown Steam's live build id could not be read."
+            checked=""
+            if [ -f res/result.json ]; then checked="$(node -p "String(JSON.parse(require('fs').readFileSync('res/result.json','utf8')).download?.buildid ?? '')" 2>/dev/null)" || checked=""; fi
+            mkdir -p stored
+            gh api "repos/$GH_REPO/releases/tags/$LAYOUT_RELEASE" > stored/release.json || fail "$unknown the release $LAYOUT_RELEASE could not be read."
+            gh release download "$LAYOUT_RELEASE" --pattern 'layout-CL-*.json' --dir stored || fail "$unknown the stored layouts could not be downloaded."
+            found="$(node tool/ci/layout-store.mjs stored --release stored/release.json --dir stored --buildid "$live" --checked "$checked" 2>&1)" || fail "$found."
+            echo "::warning title=Layout store::$missing. $found, the build Steam serves on public now, is already stored and stays as it is."
+            echo "kept=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           cl="$(node -p "String(JSON.parse(require('fs').readFileSync('res/result.json','utf8')).checks?.exe?.cl ?? '')")"
           [[ "$cl" =~ ^[0-9]+$ ]] || { echo "::error title=Layout store::the check recorded no CL for the exe, so nothing is stored"; exit 1; }
@@ -2749,7 +2771,7 @@ jobs:
       # A key source that did not build or scan leaves its keys out of the layout, and a refresh has no map-mode job or
       # alert to say so. The store above has saved what was scanned; this makes the refresh's own run red for the rest.
       - name: Fail a refresh that left key sources out
-        if: ${{ inputs.refresh_layout == true }}
+        if: ${{ inputs.refresh_layout == true && steps.store.outputs.kept != 'true' }}
         env:
           PLAN: ${{ needs.key-sources-plan.outputs.matrix }}
         run: |

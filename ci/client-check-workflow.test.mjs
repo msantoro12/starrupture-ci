@@ -2135,6 +2135,8 @@ const tableFetch = ({ files, fail = {} }) => {
   const log = join(dir, 'requests.txt');
   writeFileSync(join(dir, 'run.ps1'), '﻿' + [
     "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version Latest",
+    `. '${join(here, 'retry.ps1')}'`,
+    'function Start-Sleep { param($Seconds) }',
     `$work = '${dir}'`,
     `$metas = @([pscustomobject]@{ loaderRepo = 'StarRupture-ModLoader/StarRupture-ModLoader'; loaderInterface = '${LOADER_SHA}' })`,
     "$loaderTable = Join-Path $work 'loader-table.h'",
@@ -2198,11 +2200,19 @@ test('loader table: no table at all, or a failure that is not a 404, stops the s
 });
 
 // GitHub answers 503 for minutes at a time; one such answer must not cost a build its stored layout.
-test('loader downloads: every fetch of a loader file or commit retries', () => {
+test('loader downloads: every fetch of a loader file or commit goes through the retries', () => {
   const lines = wf.split('\n');
   const calls = lines.map((l, n) => (/Invoke-(WebRequest|RestMethod)\b.*(\$url\b|raw\.githubusercontent|\/commits\/\$\(\$env:LOADER_REF\))/.test(l) ? l + (l.endsWith('`') ? lines[n + 1] : '') : null)).filter(Boolean);
   assert.equal(calls.length, 4, calls.join('\n'));
-  for (const c of calls) assert.match(c, /-MaximumRetryCount [1-9]\d* -RetryIntervalSec [1-9]\d*/, c);
+  for (const c of calls) {
+    assert.match(c, /Invoke-WithRetry \{ Invoke-(WebRequest|RestMethod) [^}]*(\}[^}]*)?-TimeoutSec 60/, c);
+    assert.ok(!c.includes('-MaximumRetryCount'), c);
+  }
+  // Each step that calls it loads it from a checkout that holds the file.
+  for (const name of ["Get the other authors' plugins", 'Read the used layouts from the PDBs', 'Build the proposed fixes']) {
+    assert.match(runOf(job('check'), name), /^\. \.\\ci-(gate|tool)\\ci\\retry\.ps1$/m, name);
+  }
+  assert.equal(wf.match(/^ {12}ci\/retry\.ps1$/gm)?.length, 2);
 });
 
 // ---- Carried rows: the carry scan in the check job, assemble and the completeness gate in map mode ----
@@ -3759,12 +3769,54 @@ exit 1
   assert.match(tampered.r.stdout, /::error title=Layout store::.*is not the file that was uploaded/);
 });
 
-test('layout-store: a build the artifact does not describe fails the job, because Steam will not serve it again', { skip: !bash }, () => {
+test('layout-store: a check that left no layout is green only when the build Steam serves now is already stored', { skip: !bash }, () => {
   const script = runOf(job('layout-store'), 'Store the layout');
-  const dir = mkdtempSync(join(tmpdir(), 'lstore-'));
-  const r = sh(script, dir, {});
-  assert.equal(r.status, 1);
-  assert.match(r.stdout, /::error title=Layout store::.*nothing is stored/);
+  const BOT = { login: 'github-actions[bot]', type: 'Bot' };
+  const record = (buildid, cl = 127004) => JSON.stringify({
+    schema: 1, cl, buildid, branch: 'public', exeSha256: 'a'.repeat(64), imageStamp: 1760600498, imageSize: 171909120,
+    keys: [{ key: 'AFoo::Bar', result: 'OK', offset: 16, size: 8, boolMask: 0 }],
+  });
+  // stored: the text of the one stored asset, if any. live: what Steam serves, null when it cannot be read.
+  const run = ({ stored, live = '25646882', checked = '25646882', uploader = BOT, env = {} }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'lstore-'));
+    cpSync(here, join(dir, 'tool', 'ci'), { recursive: true });
+    const put = (name, text) => { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), text); };
+    put('tool/.github/sr-pipeline/poll-steam.mjs', live === null ? 'process.exit(1);\n' : `console.log('${live}');\n`);
+    if (checked) put('res/result.json', JSON.stringify({ download: { buildid: checked } }));
+    if (stored) put('stored-asset.json', stored);
+    put('release-api.json', JSON.stringify({ assets: stored ? [{ name: 'layout-CL-127004.json', size: Buffer.byteLength(stored), uploader }] : [] }));
+    put('bin/gh', `#!/bin/bash
+if [ "$1" = api ]; then [ -z "\${FAIL_API:-}" ] || exit 1; cat "$FAKE_DIR/release-api.json"; exit 0; fi
+if [ "$1 $2" = "release download" ]; then
+  [ -f "$FAKE_DIR/stored-asset.json" ] || exit 1
+  cp "$FAKE_DIR/stored-asset.json" "$7/layout-CL-127004.json"; exit 0
+fi
+echo "unexpected $*" >&2; exit 1
+`);
+    chmodSync(join(dir, 'bin', 'gh'), 0o755);
+    const r = spawnSync(bash, ['-c', script], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, FAKE_DIR: dir, GH_REPO: 'msantoro12/starrupture-ci', LAYOUT_RELEASE: 'vmap-layouts', GITHUB_OUTPUT: join(dir, 'output.txt'), PATH: join(dir, 'bin') + delimiter + process.env.PATH, ...env } });
+    return { r, text: `${r.stdout}\n${r.stderr}`, output: existsSync(join(dir, 'output.txt')) ? readFileSync(join(dir, 'output.txt'), 'utf8') : '' };
+  };
+  const kept = run({ stored: record('25646882') });
+  assert.equal(kept.r.status, 0, kept.text);
+  assert.match(kept.r.stdout, /::warning title=Layout store::.*layout-CL-127004\.json, the layout of build 25646882,.*already stored/);
+  assert.equal(kept.output, 'kept=true\n');
+  // No result.json either: Steam's live build alone decides.
+  assert.equal(run({ stored: record('25646882'), checked: '' }).r.status, 0);
+  const red = (o, message) => {
+    const x = run(o);
+    assert.equal(x.r.status, 1, x.text);
+    assert.match(x.r.stdout, /::error title=Layout store::.*this run stores nothing/);
+    assert.match(x.r.stdout, message);
+    assert.equal(x.output, '');
+  };
+  red({}, /could not be downloaded/);
+  red({ stored: record('25000000') }, /No layout of build 25646882, which Steam serves on public now, is stored/);
+  red({ stored: record('25646882'), live: '25700000' }, /scanned build 25646882, but Steam now serves build 25700000/);
+  red({ stored: record('25646882'), live: null }, /could not be established: Steam's live build id/);
+  red({ stored: record('25646882'), env: { FAIL_API: '1' } }, /could not be established: the release/);
+  red({ stored: record('25646882'), uploader: { login: 'someone', type: 'User' } }, /could not be established: .*not trusted/);
+  assert.match(job('layout-store'), /if: \$\{\{ inputs\.refresh_layout == true && steps\.store\.outputs\.kept != 'true' \}\}/);
 });
 
 test('stored_reference: a dispatch input only, and every condition is in the switch that reads the store', () => {
