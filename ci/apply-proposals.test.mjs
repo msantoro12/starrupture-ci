@@ -359,8 +359,27 @@ test('offsets: ok, patch, split, wrong, changed, missing and unanchored are told
   assert.equal(checkOffsets(files, alpha, { target: layoutReport([[ALPHA, 0x78, 8]]), reference: layoutReport([[ALPHA, 0x78, 4]]) }).results[0].state, 'changed');
   // Gone from the checked build, and an anchor that finds nothing.
   assert.equal(checkOffsets(files, alpha, { target: layoutReport([[ALPHA, 0, 0, 0, 'NOMEMBER']]) }).results[0].state, 'missing');
-  assert.equal(checkOffsets(new Map([['src\\wave.cpp', 'nothing\n']]), alpha, { target: layoutReport([[ALPHA, 0x78]]) }).results[0].state, 'unanchored');
-  assert.equal(checkOffsets(new Map(), alpha, { target: layoutReport([[ALPHA, 0x78]]) }).status, 'fail');
+  const stale = checkOffsets(new Map([['src\\wave.cpp', 'nothing\n']]), alpha, { target: layoutReport([[ALPHA, 0x78]]) });
+  assert.equal(stale.results[0].state, 'unanchored');
+  assert.equal(stale.status, 'ok');
+  assert.deepEqual(stale.blocked, []);
+});
+
+test('offsets: an anchor that matches nothing still has its key and built values checked against the build', () => {
+  const entry = parseNativeKeys('Wave UObj::Alpha 0x20 0x18 0x00 src/wave.cpp:nowhere~=~@;');
+  const run = (target, reference = null) => checkOffsets(new Map(), entry, { target, reference });
+  // The PDB size of such a key is not the plugin's: only offset and mask are compared.
+  assert.equal(run(layoutReport([[ALPHA, 0x20, 0x20]])).status, 'ok');
+  for (const [state, x] of [
+    ['wrong', run(layoutReport([[ALPHA, 0x40, 0x20]]))],
+    ['missing', run(layoutReport([[ALPHA, 0, 0, 0, 'NOMEMBER']]))],
+    ['missing', run(null)],
+    ['changed', run(layoutReport([[ALPHA, 0x20, 0x20]]), layoutReport([[ALPHA, 0x20, 0x18]]))],
+  ]) {
+    assert.equal(x.results[0].state, state);
+    assert.equal(x.status, 'fail');
+    assert.equal(x.blocked[0].state, state);
+  }
 });
 
 test('apply: a planned offset is rewritten like the number it replaces, with pattern rows, and only where it reads the old value', () => {

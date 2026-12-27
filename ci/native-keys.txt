@@ -55,20 +55,20 @@ ProductionViewer FCrGridEntityHandle::Data
 #                           loader reports off when every key it names is optional
 #                           for that plugin (ci/verdict.ps1).
 #
-# RuptureTimer, WaveOptimiser, CameraControls and ProductionViewer's
-# ServerSessionName read their numbers through the loader's map, which holds the
+# RuptureTimer, WaveOptimiser, CameraControls, Compass and ProductionViewer
+# read their numbers through the loader's map, which holds the
 # row per build, so those lines carry no anchor: the member is only compared
 # between builds and nothing rewrites the source. RuptureTimer no longer reads
 # WaitingDuration or bWaitingForNextWave.
 RuptureTimer UCrEnviroWaveTimerSubsystem::NextWaveTimer
 RuptureTimer UCrEnviroWaveTimerSubsystem::bStopWaves
 RuptureTimer UCrEnviroWaveTimerSubsystem::TimerActor
-Compass UObject::ObjectFlags src/compass/compass_textures.h:objFlags~=[^;]*\+~@\)
-Compass UObject::InternalIndex src/compass/compass_textures.h:\bidx~=[^;]*\+~@\)
-Compass FUObjectItem::Flags src/compass/compass_textures.h:itemFlags~=[^;]*\+~@\)
-Compass UStreamableRenderAsset::NeverStream src/compass/compass_textures.h:streamFlags~=[^;]*\+~@;
-Compass UTexture::bAsyncResourceReleaseHasBeenStarted src/compass/compass_textures.h:texFlags~=~\*\(base~\+~@\)
-Compass ACrPlayerControllerBase::bMapMenuOpen src/aob_patterns.h:ACrPlayerControllerBase_bMapMenuOpen~=~@;
+Compass UObject::ObjectFlags
+Compass UObject::InternalIndex
+Compass FUObjectItem::Flags
+Compass UStreamableRenderAsset::NeverStream
+Compass UTexture::bAsyncResourceReleaseHasBeenStarted
+Compass ACrPlayerControllerBase::bMapMenuOpen
 WaveOptimiser UMassEntitySubsystem::EntityManager
 WaveOptimiser UObject::OuterPrivate
 WaveOptimiser FCrMassTemperatureFragment::LastUpdateTime
@@ -82,7 +82,7 @@ CameraControls APlayerController::bCinematicMode
 CameraControls APlayerController::bHidePawnInCinematicMode
 ProductionViewer UCrGameInstance::ServerSessionName
 ProductionViewer UMassEntitySubsystem::EntityManager
-ProductionViewer FTransform::Translation 0x20 0x18 0x00 Production Viewer/production_fields.h:PLUGIN_FIELD_NATIVE,~sizeof\(SDK::FVector\),~@
+ProductionViewer FTransform::Translation 0x20 0x18 0x00
 ProductionViewer UMassSignalSubsystem::CachedWorld
 MiniMap FMassEnemyStateFragment::State optional
 MiniMap FTransform::Translation 0x20 0x18 0x00 optional

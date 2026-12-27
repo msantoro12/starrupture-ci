@@ -362,6 +362,8 @@ jobs:
     outputs:
       required_cl: ${{ steps.read.outputs.required_cl }}
       sdk_offsets: ${{ steps.read.outputs.sdk_offsets }}
+      # The Game SDK commit the loader ref pins: those offsets are read from it.
+      loader_sdk_sha: ${{ steps.read.outputs.loader_sdk_sha }}
       # The loader commit the scanner was built from: map-mode reads the header at this one.
       loader_sha: ${{ steps.read.outputs.loader_sha }}
       scanner_sha256: ${{ steps.hash.outputs.sha256 }}
@@ -456,12 +458,15 @@ jobs:
           $json = $offsets | ConvertTo-Json -Compress
           $loaderSha = git -C loader rev-parse HEAD
           if ($loaderSha -notmatch '^[0-9a-f]{40}$') { throw "no loader commit ('$loaderSha')" }
+          $loaderSdkSha = git -C 'loader\StarRupture SDK' rev-parse HEAD
+          if ($loaderSdkSha -notmatch '^[0-9a-f]{40}$') { throw "no Game SDK commit under the loader ('$loaderSdkSha')" }
           "Loader: $($env:LOADER_REPO)@$($env:LOADER_REF) = $loaderSha"
           "Required CL: $(if ($cl) { $cl } else { 'none (the loader''s version map decides)' })"
           "SDK Offsets: $json"
           "loader_sha=$loaderSha" >> $env:GITHUB_OUTPUT
           "required_cl=$cl" >> $env:GITHUB_OUTPUT
           "sdk_offsets=$json" >> $env:GITHUB_OUTPUT
+          "loader_sdk_sha=$loaderSdkSha" >> $env:GITHUB_OUTPUT
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
@@ -1558,6 +1563,7 @@ jobs:
           REFERENCE_DIR: ${{ steps.dl.outputs.reference_dir }}
           REQUIRED_CL: ${{ needs.build.outputs.required_cl }}
           SDK_OFFSETS: ${{ needs.build.outputs.sdk_offsets }}
+          LOADER_SDK_SHA: ${{ needs.build.outputs.loader_sdk_sha }}
           SCANNER_SHA256: ${{ needs.build.outputs.scanner_sha256 }}
           MAP_MODE: ${{ inputs.map_mode }}
         run: |
@@ -1635,7 +1641,7 @@ jobs:
             $byDesign = $k -in 'GNames', 'GWorld'
             $match = if ($null -ne $rva -and $null -ne $sdkv) { $rva -eq $sdkv } else { $null }
             if ($null -eq $rva) { $warnings.Add("SDK global $k did not resolve ($(if ($row) { $row.result } else { 'not in the registry' }))") }
-            elseif (-not $byDesign -and $match -eq $false) { $warnings.Add(("SDK Offsets::{0} is 0x{1:X}, this build has 0x{2:X}: the Game SDK needs a fresh dump" -f $k, $sdkv, $rva)) }
+            elseif (-not $byDesign -and $match -eq $false) { $warnings.Add(("SDK Offsets::{0} is 0x{1:X}, this build has 0x{2:X}: the loader's pinned Game SDK {3} is older than this build" -f $k, $sdkv, $rva, $env:LOADER_SDK_SHA)) }
             [ordered]@{ name = $k; result = $(if ($row) { $row.result } else { 'absent' });
                         rva = $(if ($null -ne $rva) { '0x{0:X}' -f $rva } else { '' });
                         sdk = $(if ($null -ne $sdkv) { '0x{0:X}' -f $sdkv } else { '' });
@@ -2332,15 +2338,26 @@ jobs:
             & $scanner $b.exe.FullName --layout $keyFile --json > $out
             $code = $LASTEXITCODE
             $ErrorActionPreference = 'Stop'
-            if ($code -gt 1) { throw "sr-aobscan --layout on the $($b.key) build failed (exit $code)" }
+            # 0: every key was read. 1: some were not; the report names them.
+            if ($code -notin 0, 1) { throw "sr-aobscan --layout on the $($b.key) build failed (exit $code)" }
+            if (-not (Test-Path $out) -or (Get-Item $out).Length -eq 0) { throw "sr-aobscan --layout on the $($b.key) build wrote no report (exit $code)" }
+            $report = Get-Content $out -Raw | ConvertFrom-Json
+            if ($code -eq 1) {
+              $unread = @($report.keys | Where-Object { $_.result -ne 'OK' })
+              if (-not $unread.Count) { throw "sr-aobscan --layout on the $($b.key) build exited 1 and names no failing key" }
+              Write-Host "::warning title=Layout keys ($($b.key) build)::$($unread.Count) keys were not read: $(@($unread | ForEach-Object { "$($_.key) ($($_.result))" }) -join ', ')"
+            }
+            $global:LASTEXITCODE = 0
             $reports[$b.key] = $out
-            "$($b.key) (CL-$(Get-Cl $b.exe)): $(((Get-Content $out -Raw | ConvertFrom-Json).summary | ConvertTo-Json -Compress))"
+            "$($b.key) (CL-$(Get-Cl $b.exe)): $(($report.summary | ConvertTo-Json -Compress))"
           }
           $result = [ordered]@{ cl = $cl; referenceCl = $refCl; components = [ordered]@{} }
           if ($reports.ContainsKey('reference')) {
             foreach ($c in $components) {
               node $lt pdb-diff $reports.reference $reports.target --keys "$work\keys-$c.txt" --json "$work\diff-$c.json" | Out-Host
               if ($LASTEXITCODE -notin 0, 3) { throw "pdb-diff ($c) failed (exit $LASTEXITCODE)" }
+              # 3 is "something moved"; the runner must not take it as the step's exit code.
+              $global:LASTEXITCODE = 0
               $result.components[$c] = Get-Content "$work\diff-$c.json" -Raw | ConvertFrom-Json
               "${c}: $($result.components[$c].counts | ConvertTo-Json -Compress)"
             }
@@ -2396,9 +2413,12 @@ jobs:
                 results = @($o.results | ForEach-Object { $_ | Select-Object key, state, file, line, source, target, reference, reason })
               }) -Force
               "$($p.name): offsets $($o.status) $($o.counts | ConvertTo-Json -Compress)"
+              $compared = @($o.results | Where-Object { $_.state -ne 'unanchored' })
+              $stale = @($o.results | Where-Object { $_.state -eq 'unanchored' } | ForEach-Object { $_.key.Split('::')[-1] })
+              if ($stale.Count) { Write-Host "::warning title=Plugin $($p.name)::not compared: source anchor not found ($($stale -join ', '))" }
               if ($o.status -in 'fail', 'unchecked') {
-                $bad = @($o.results | Where-Object { $_.state -ne 'ok' } | ForEach-Object { "$($_.key.Split('::')[-1]) ($($_.state))" })
-                $why = if ($o.status -eq 'unchecked') { $o.reason } else { "$($bad.Count) of $(@($o.results).Count) fixed offsets do not match this build: $($bad -join ', ')" }
+                $bad = @($compared | Where-Object { $_.state -ne 'ok' } | ForEach-Object { "$($_.key.Split('::')[-1]) ($($_.state))" })
+                $why = if ($o.status -eq 'unchecked') { $o.reason } else { "$($bad.Count) of $($compared.Count) fixed offsets do not match this build: $($bad -join ', ')" }
                 Write-Host "::error title=Plugin $($p.name)::$why"
                 $p | Add-Member -NotePropertyName note -NotePropertyValue $(if ($p.PSObject.Properties['note'] -and $p.note) { "$($p.note); $why" } else { $why }) -Force
                 if ($p.verdict -in 'PASS', 'NONE', 'GAME-CALL') {
