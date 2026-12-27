@@ -46,12 +46,26 @@ test('plugin_exclude: a name leaves that plugin out, and a name that is not in p
   assert.ok(plan.indexOf('-notin $exclude') < plan.indexOf('Group-Object'), 'excluded before the duplicate check and the matrix');
 });
 
+test('rule 3: --decls is passed only when the helper finds it in the pinned checker, never unconditionally', () => {
+  const plugins = job('plugins');
+  const at = plugins.indexOf('- name: Check out the Rule 3 option helper');
+  assert.ok(at > 0 && at < plugins.indexOf('- name: Check rule 3'), 'the helper is fetched before the check');
+  const co = plugins.slice(at, plugins.indexOf('- name: Check rule 3'));
+  assert.match(co, /continue-on-error: true/);
+  assert.match(co, /path: ci-base\n\s+sparse-checkout: ci\n/);
+  const step = plugins.slice(plugins.indexOf('- name: Check rule 3'), plugins.indexOf('- name: Upload the plugin'));
+  assert.ok(step.includes('$decls = @()'), 'no option unless the helper prints one');
+  assert.ok(step.includes('$decls = @(node $helper $tool plugin-sdk\\include)'), 'the helper decides, from the pinned checker and the include folder');
+  assert.ok(step.includes("$helper = 'ci-base\\ci\\rule3-decls.mjs'") && step.includes('Test-Path $helper'), 'a helper that did not check out leaves the option off');
+  assert.ok(!step.includes('--decls'), 'the option itself is never written in the step');
+});
+
 test('rule 3: the plugin build skips the check, its own step reports per plugin, and only a migrated plugin is held, alone', () => {
   const plugins = job('plugins');
   const step = plugins.slice(plugins.indexOf('- name: Check rule 3'), plugins.indexOf('- name: Upload the plugin'));
   assert.match(step, /continue-on-error: true/);
   assert.match(step, /rule3-check\.mjs/);
-  assert.ok(step.includes('--plugin $env:NAME --sdk game-sdk\\Client\\SDK --source plugin --mode auto --json out\\rule3.json'), 'scans the plugin checkout against the Client SDK, writing out\\rule3.json');
+  assert.ok(step.includes('--plugin $env:NAME --sdk game-sdk\\Client\\SDK --source plugin @decls --mode auto --json out\\rule3.json'), 'scans the plugin checkout against the Client SDK, writing out\\rule3.json');
   const build = plugins.indexOf('/p:Rule3Check=false');
   assert.ok(build > 0 && build < plugins.indexOf('- name: Check rule 3') && plugins.indexOf('- name: Check rule 3') < plugins.indexOf('- name: Upload the plugin'), 'build without the check, then the check, then the upload');
   const check = job('check');
