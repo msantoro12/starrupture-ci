@@ -3674,7 +3674,7 @@ test('layout-store: the writer job runs only for a successful public map-mode ch
   assert.deepEqual([...j.matchAll(/gh release (?:upload|create|edit|delete) (\S+)( \S+)?/g)].map((m) => m[0]).filter((x) => !x.startsWith('gh release create')),
     ['gh release upload "$LAYOUT_RELEASE" "$name"']);
   assert.ok(j.includes('gh release upload "$LAYOUT_RELEASE" "$name" --clobber'), 'a new asset or an extended one');
-  assert.deepEqual([...j.matchAll(/gh api (\S+)/g)].map((m) => m[1]), ['"repos/$GH_REPO/releases/tags/$LAYOUT_RELEASE"'], 'the only API call is a read of the release');
+  assert.deepEqual([...j.matchAll(/gh api (\S+)/g)].map((m) => m[1]), Array(2).fill('"repos/$GH_REPO/releases/tags/$LAYOUT_RELEASE"'), 'the only API calls are reads of the release');
   assert.ok(!/gh api[^\n]*(-X|--method|-f |-F |--input)/.test(j));
   assert.ok(j.includes('gh release create "$LAYOUT_RELEASE" --latest=false'), 'the new release never becomes the repository\'s Latest');
   assert.equal(layoutRelease({ test_autopilot: false }), 'vmap-layouts', 'a normal run stores on the live release');
@@ -4295,7 +4295,7 @@ test('watcher: only a scheduled poll gives way, to a newer scheduled run that is
 test('layout refresh: the run goes red when a planned key source left no keys, after the store has saved what it has', { skip: !bash }, () => {
   const store = job('layout-store');
   const script = runOf(store, 'Fail a refresh that left key sources out');
-  assert.match(store, /- name: Fail a refresh that left key sources out\n {8}if: \$\{\{ inputs\.refresh_layout == true \}\}\n {8}env:\n {10}PLAN: \$\{\{ needs\.key-sources-plan\.outputs\.matrix \}\}\n/);
+  assert.match(store, /- name: Fail a refresh that left key sources out\n {8}if: \$\{\{ inputs\.refresh_layout == true && steps\.store\.outputs\.kept != 'true' \}\}\n {8}env:\n {10}PLAN: \$\{\{ needs\.key-sources-plan\.outputs\.matrix \}\}\n/);
   const plan = JSON.stringify([{ name: 'BetterCheats', tag: 'BetterCheats@gss/plugin-work' }, { name: 'MiniMap', tag: 'MiniMap@feat/full-version-map' }]);
   const run = (sources, planText = plan) => {
     const dir = mkdtempSync(join(tmpdir(), 'keysrc-'));
