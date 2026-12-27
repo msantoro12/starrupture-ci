@@ -2211,6 +2211,14 @@ test('loader table: no table at all, or a failure that is not a 404, stops the s
   assert.notEqual(tableFetch({ files: { 'core/layout_table.generated.h': 'OLD' }, fail: { [VMAP_FILE]: 503 } }).r.status, 0);
 });
 
+// GitHub answers 503 for minutes at a time; one such answer must not cost a build its stored layout.
+test('loader downloads: every fetch of a loader file or commit retries', () => {
+  const lines = wf.split('\n');
+  const calls = lines.map((l, n) => (/Invoke-(WebRequest|RestMethod)\b.*(\$url\b|raw\.githubusercontent|\/commits\/\$\(\$env:LOADER_REF\))/.test(l) ? l + (l.endsWith('`') ? lines[n + 1] : '') : null)).filter(Boolean);
+  assert.equal(calls.length, 4, calls.join('\n'));
+  for (const c of calls) assert.match(c, /-MaximumRetryCount [1-9]\d* -RetryIntervalSec [1-9]\d*/, c);
+});
+
 // ---- Carried rows: the carry scan in the check job, assemble and the completeness gate in map mode ----
 
 test('carry: the check job scans the base header against the new exe after the login cache is gone, and reports from the JSON', () => {
@@ -5619,4 +5627,62 @@ test('held keys: the header writers and gates take --held, and each feed export 
   assert.match(mm, /field-rows\.mjs write [^\n]*\n[^\n]*--held tool\/ci\/held-keys\.txt/);
   const exports = [...wf.matchAll(/held=\(--held tool\/ci\/held-keys\.txt\)\n[^\n]*held\+=\(--published [^\n]*\n[^\n]*version-map\.mjs export-feed [^\n]*"\$\{held\[@\]\}"\n/g)];
   assert.equal(exports.length, [...wf.matchAll(/version-map\.mjs export-feed /g)].length);
+});
+
+// ---- What the check step's annotations say ----
+
+test('fixed offsets: an anchor not found is a "not compared" warning, never a mismatch', () => {
+  const run = runOf(job('check'), 'Check the fixed offsets');
+  assert.ok(run.includes("$compared = @($o.results | Where-Object { $_.state -ne 'unanchored' })"));
+  assert.ok(run.includes('::warning title=Plugin $($p.name)::not compared: source anchor not found ('));
+  assert.ok(run.includes("$bad = @($compared | Where-Object { $_.state -ne 'ok' }"));
+  assert.ok(run.includes('$($bad.Count) of $($compared.Count) fixed offsets do not match this build'));
+});
+
+test('SDK globals: a mismatch names the Game SDK commit the loader pins', () => {
+  assert.match(job('build'), /\$loaderSdkSha = git -C 'loader\\StarRupture SDK' rev-parse HEAD/);
+  assert.match(job('build'), /"loader_sdk_sha=\$loaderSdkSha" >> \$env:GITHUB_OUTPUT/);
+  assert.ok(job('check').includes('LOADER_SDK_SHA: ${{ needs.build.outputs.loader_sdk_sha }}'));
+  assert.ok(job('check').includes("the loader's pinned Game SDK {3} is older than this build\" -f $k, $sdkv, $rva, $env:LOADER_SDK_SHA"));
+  assert.ok(!wf.includes('needs a fresh dump'));
+});
+
+// The scan loop of the layout step, run for real with a stand-in for the scanner.
+const layoutScan = (exit, report) => {
+  const step = runOf(job('check'), 'Read the used layouts from the PDBs');
+  const from = step.indexOf('$reports = @{}');
+  const to = step.indexOf('$result = [ordered]@{ cl = $cl');
+  assert.ok(from > 0 && to > from, 'the layout step scans in one block');
+  const dir = mkdtempSync(join(tmpdir(), 'layout-scan-'));
+  mkdirSync(join(dir, 'out'));
+  writeFileSync(join(dir, 'run.ps1'), '\ufeff' + [
+    "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version Latest",
+    `Set-Location -LiteralPath '${dir}'`,
+    `$work = '${dir}'; $scanKeys = 'keys.txt'; $refExe = $null`,
+    "$exe = [pscustomobject]@{ FullName = 'game.exe' }",
+    'function Get-Cl($e) { \'130000\' }',
+    `function Invoke-FakeScanner { ${report === null ? '' : `'${JSON.stringify(report)}'; `}$global:LASTEXITCODE = ${exit} }`,
+    "$scanner = 'Invoke-FakeScanner'",
+    'try {',
+    step.slice(from, to),
+    '} catch { Write-Output ("error=" + $_.Exception.Message); exit 1 }',
+    'exit $LASTEXITCODE',
+  ].join('\n'));
+  const r = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(dir, 'run.ps1')], { encoding: 'utf8', windowsHide: true });
+  return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
+};
+
+test('layout scan: exit 1 ends green with a warning naming the keys; any other failure still fails', { skip: !powershell }, () => {
+  const summary = { ok: 1 };
+  const clean = layoutScan(0, { summary, keys: [{ key: 'A::B', result: 'OK' }] });
+  assert.equal(clean.status, 0, clean.out);
+  assert.ok(!clean.out.includes('::warning'));
+  const some = layoutScan(1, { summary, keys: [{ key: 'A::B', result: 'OK' }, { key: 'FIntPoint', result: 'NOTYPE' }] });
+  assert.equal(some.status, 0, some.out);
+  assert.match(some.out, /::warning title=Layout keys \(target build\)::1 keys were not read: FIntPoint \(NOTYPE\)/);
+  for (const [exit, report] of [[2, { summary, keys: [] }], [-1073741819, { summary, keys: [] }], [1, null], [0, null], [1, { summary, keys: [{ key: 'A::B', result: 'OK' }] }]]) {
+    const x = layoutScan(exit, report);
+    assert.equal(x.status, 1, `exit ${exit}: ${x.out}`);
+    assert.match(x.out, /error=/);
+  }
 });

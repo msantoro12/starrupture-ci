@@ -22,3 +22,4 @@ UObject::ClassPrivate
 UCrMassSaveSubsystem::EntitiesSpawnData
 UCrMassSaveSubsystem::ExecutedSpawnersGuids
 ACrMegamachineDoor::bWasOpened
+UCrWeaponItemDataBase::AmmoItem
