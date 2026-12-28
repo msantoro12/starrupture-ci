@@ -10,5 +10,6 @@ UCrBuildingComponent::PlacementLocation
 ACrAPHelper::SnapState
 FCrHelperSnapState
 FCrHelperSnapState::SnappedActors
+FName_FindByWide
 # Client only: it is on the server file already.
 TClassMap<EClassRepNodeMapping>::Map client

@@ -1289,6 +1289,22 @@ test('server: a Translation sized from reflection (0x18) gets its row', () => {
   assert.deepEqual([found.cl, found.offset, found.size, found.mask], [127004, 32, 24, 0]);
 });
 
+test('server --held: a held function key with no row is not asked for, and one with a row is not exported', () => {
+  const dir = scratch({});
+  const [h, keys, held, feed] = ['server.h', 'keys.txt', 'held.txt', 'feed.txt'].map((f) => join(dir, f));
+  writeFileSync(h, fixt('server.h'));
+  writeFileSync(keys, 'function GWorld\nfunction FName_Example\n');
+  writeFileSync(held, 'FName_Example\nGWorld server\n');
+  const run = (tool, ...args) => spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', windowsHide: true });
+  assert.match(run(TOOL, 'complete', h, '--cl', '127004', '--keys', keys).stderr, /missing: FName_Example/);
+  const done = run(TOOL, 'complete', h, '--cl', '127004', '--keys', keys, '--held', held);
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  const out = run(join(here, 'version-map.mjs'), 'export-feed', h, '--out', feed, '--server', '--held', held);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(fixt('server.feed.txt'), /GWorld/);
+  assert.doesNotMatch(readFileSync(feed, 'utf8'), /GWorld/);
+});
+
 test('write and complete with --held: a held function key gets no row, refuses nothing and is not asked for', () => {
   const input = base();
   const rows = input.components[0].releases[0].rows;
