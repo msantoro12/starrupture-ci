@@ -52,6 +52,9 @@ function FMassFragmentRequirements::AddRequirement<FCrInventoryFragment>
 function FMassFragmentRequirements::AddRequirement<FTransformFragment>
 function FMassFragmentRequirements::AddTagRequirement
 function FMemory::Free
+# The engine constructor FName::FName(const wchar_t*, EFindName), under the loader's name for it. Held until proven in a
+# game test (ci/held-keys.txt).
+function FName_FindByWide
 function FMassEntityConfig::DestroyEntityTemplate
 function FMassEntityConfig::GetOrCreateEntityTemplate
 function FWeakObjectPtr::operator=(FObjectPtr)

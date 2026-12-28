@@ -651,7 +651,7 @@ export function main(argv) {
       let out;
       if (map.flavour === 'server' && o.keys.length) {
         const keys = unionKeys(o.keys.map((p) => parseKeys(layoutKeyLines(readFileSync(p, 'utf8')), p)));
-        for (const key of held) { keys.native.delete(key); keys.fields.delete(key); }
+        for (const key of held) { keys.functions.delete(key); keys.native.delete(key); keys.fields.delete(key); }
         out = serverCompleteness(map, cl, keys);
       } else out = completeness(map, cl, [...(Array.isArray(written.absences) ? written.absences : []), ...[...held].map((key) => ({ key }))]);
       if (o.report) writeFileSync(o.report, JSON.stringify({ ...written, ...out }, null, 2) + '\n');
