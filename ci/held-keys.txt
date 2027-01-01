@@ -3,25 +3,6 @@
 # (ci/MAP-MODE.md, "Held keys").
 # One key per line holds it in the client and server files; "<key> client" or "<key> server" holds one.
 # To release a key, delete its line.
-# Building keys: these wait until the whole set is proven in play.
-UCrBuildingComponent::GetActorPlacementLocation
-ACrAPHelper::UpdatePlacementConditionResult
-ACrAPHelper::MoveToPlacementLocation
-UCrBuildingComponent::TogglePillarsVisibility
-FAuAPPayloadDataHandle::Data
-FHitResult::HitObjectHandle
-UCrBuildingComponent::HelperRotation
-UCrBuildingComponent::LockedLevel
-UCrBuildingComponent::PillarsVisible
-UCrBuildingComponent::PlacementHit
-UCrBuildingComponent::PlacementMode
-UCrBuildingComponent::PositionLocked
-UCrBuildingComponent::VerticalSnap
-UCrBuildingComponent::WheelHeight
-ACrAPHelper::HasMoveTarget
-FActorInstanceHandle::ManagerInterface
-FActorInstanceHandle::InstanceIndex
-UCrBuildingComponent::HelperLocation
 UCrBuildingComponent::PlacementLocation
 ACrAPHelper::SnapState
 FCrHelperSnapState
