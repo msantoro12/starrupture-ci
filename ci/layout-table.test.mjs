@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildReport, loadLayout, matchUsed, parseAssertions, parseUsedList } from './layout-diff.mjs';
-import { KIND, buildTable, compareTables, diffLayoutReports, parseHeader, parseLayoutReport, parseSdkHeaders, renderHeader, selectKeys, tableKeys } from './layout-table.mjs';
+import { KIND, buildTable, compareTables, diffLayoutReports, parseHeader, parseLayoutReport, parseSdkHeaders, renderHeader, selectKeys, tableKeys, usesLines } from './layout-table.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIX = join(here, 'fixtures', 'layout');
@@ -619,6 +619,14 @@ test('keys: each class, then its rows as Class::Member; blueprint classes left o
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out, 'UCrWidget\nUCrWidget::A\nUCrWidget::bB\n');
   assert.equal(run('keys').code, 2);
+});
+
+test('keys and uses: the parameters of a Blueprint function are not asked for; a native function\'s are', () => {
+  const params = (name, path) => ({ name, sizeOf: 1, alignOf: 1, kind: KIND.function, path, rows: [{ member: 'bSet', offset: 0, size: 1, mask: 0xff }] });
+  const table = { classes: [params('Actor_SetHidden', 'Engine.Actor.SetHidden'), params('WBP_Foo_C_SetPadding', 'WBP_Foo.WBP_Foo_C.SetPadding')] };
+  assert.deepEqual(tableKeys(table), ['Actor_SetHidden', 'Actor_SetHidden::bSet']);
+  const sizes = new Map([['Actor_SetHidden', 'compiled'], ['WBP_Foo_C_SetPadding', 'compiled']]);
+  assert.deepEqual(usesLines(sizes, [], table, ['WBP_Foo_C_SetPadding::bSet', 'Actor_SetHidden::bSet']), ['request Actor_SetHidden::bSet', 'size Actor_SetHidden compiled']);
 });
 
 test('pdb-diff: same, moved, changed, missing, added and unresolved, key by key', () => {

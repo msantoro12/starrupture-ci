@@ -516,6 +516,7 @@ built for as well as the new one.
   than half of the table's keys are in the file. It runs only when the SDK describes the same build as the stored file. Tables that are
   missing, unreadable, without sizes, or for another build skip it with one line in the log and in the run's
   step summary; a skip is a note, not a hold.
+  Blueprint classes and the parameter blocks of their functions are not compared: no PDB has them.
   **The check is enforcing** (`SDK_TABLE_CHECK` in `ci/layout-store.mjs`, one line). A disagreement refuses the
   file and holds the update with the message
   `the stored layout of CL-N disagrees with the SDK table's field rows for CL-N on X of Y keys (offset/size/mask;

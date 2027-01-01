@@ -223,7 +223,8 @@ checked against the build itself, not only against a Dumper-7 dump:
     node ci/layout-table.mjs pdb-diff <base.json> <next.json> [--keys keys.txt] [--json report.json]
 
 `keys` lists a table as `--layout` keys: each class (its size), then each row
-as `Class::Member`. Blueprint classes are left out (no PDB has them).
+as `Class::Member`. Blueprint classes and the parameter blocks of their functions
+are left out (no PDB has them).
 `ci/native-keys.txt` adds, per plugin, the members it reads at a fixed offset
 because the Game-SDK has no name for them. `pdb-diff` compares two reports of
 the same key list, one per build, key by key: same, moved, changed (size or
