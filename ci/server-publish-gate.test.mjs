@@ -218,3 +218,65 @@ test('command: exit 0 passes, 3 refuses naming the row, 2 when it cannot judge',
   assert.match(said.join(''), /::error::server publish gate: function GWorld: no row for CL-135000/);
   assert.match(said.join(''), /server publish gate: passed for CL-135000 stamp 0x22222222 size 0x0F000000 against v1\.27\.0/);
 });
+
+// Earlier builds carried forward (--published): the next build's file holds the history of the lines already published.
+const OLD_FIELD = { key: 'UZed::Old', cl: OWN.cl, offset: 0x10, size: 8, mask: 0, member: null };
+const OLD_BUILD = { cl: OWN.cl, stamp: OWN.stamp, size: OWN.size, source: 'server steam_build 1' };
+const exportBuilds = (builds, { functions = [], fields = [] }) => exportFeed({ flavour: 'server', builtCL: null, absentFields: [], builds, functions, fields });
+const next = requiredRows(NEW_CL);
+const nextBuild = { cl: NEW_CL.cl, stamp: NEW_CL.stamp, size: NEW_CL.size, source: 'server steam_build 2' };
+const withHistory = (oldFields = [OLD_FIELD]) => exportBuilds([OLD_BUILD, nextBuild], { functions: next.functions, fields: [...oldFields, ...next.fields] });
+const publishedHistory = `${exportBuilds([OLD_BUILD], { fields: [OLD_FIELD] })}sig\n`;
+
+test('earlier builds: identical lines of another build pass when the published file holds them', () => {
+  assert.deepEqual(gateReasons(withHistory(), NEW_CL, tables, required, publishedHistory), []);
+});
+
+test('earlier builds: a changed line of another build is refused', () => {
+  const reasons = gateReasons(withHistory([{ ...OLD_FIELD, offset: 0x18 }]), NEW_CL, tables, required, publishedHistory);
+  assert.equal(reasons.length, 1);
+  assert.match(reasons[0], /not the scanned exe's build.*UZed::Old.*0x18/);
+});
+
+test('earlier builds: an added line of another build is refused', () => {
+  const reasons = gateReasons(withHistory([OLD_FIELD, { ...OLD_FIELD, key: 'UZed::Extra' }]), NEW_CL, tables, required, publishedHistory);
+  assert.equal(reasons.length, 1);
+  assert.match(reasons[0], /UZed::Extra/);
+});
+
+test('earlier builds: no published file keeps every line on the scanned build', () => {
+  assert.equal(gateReasons(withHistory(), NEW_CL, tables, required).length, 2);
+  assert.equal(gateReasons(withHistory(), NEW_CL, tables, required, null).length, 2);
+});
+
+test('earlier builds: the scanned build must still have its own build line, and a carried one does not stand in', () => {
+  const noOwn = withHistory().split('\n').filter((l) => !l.startsWith(`build\t${NEW_CL.cl}\t`)).join('\n');
+  assert.match(gateReasons(noOwn, NEW_CL, tables, required, publishedHistory).join('\n'), /no build line for CL-135000/);
+});
+
+test('earlier builds: the table rules judge only the scanned build\'s rows', () => {
+  // A carried row of a built-in name, unlike the built-in row, is the published history and not this build's row.
+  const field = builtIn(OWN).fields[0];
+  const old = { ...field, offset: field.offset + 8 };
+  const pub = `${exportBuilds([OLD_BUILD], { fields: [old] })}sig\n`;
+  assert.deepEqual(gateReasons(withHistory([old]), NEW_CL, tables, required, pub), []);
+});
+
+test('command: --published carries identical earlier lines; an unreadable published file is exit 2', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const put = (name, text) => { writeFileSync(join(dir, name), text); return join(dir, name); };
+  const newResult = put('new-result.json', '{"cl":135000,"imageStamp":"0x22222222","imageSize":"0x0F000000"}');
+  const file = put('next.txt', withHistory());
+  const published = put('published.txt', publishedHistory);
+  t.mock.method(process.stdout, 'write', () => true);
+  t.mock.method(process.stderr, 'write', () => true);
+  const codes = [
+    main([file, '--result', newResult]),
+    main([file, '--result', newResult, '--published', published]),
+    main([file, '--result', newResult, '--published', join(dir, 'gone.txt')]),
+    main([file, '--result', newResult, '--other', published]),
+  ];
+  t.mock.restoreAll();
+  assert.deepEqual(codes, [3, 0, 2, 2]);
+});
