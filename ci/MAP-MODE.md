@@ -143,7 +143,7 @@ Policy (owner), in plain words:
   exe under its own build id). Map mode passes the map's build CLs as `known_cls`; when the loader logs Game version OK for
   one of them, the rig is judged as a boot (nothing expected refused), not as a decline.
 - Plugins of other authors are pinned. The owner lists are in `ci/plugin-owners.json`
-  (the private `sr-bestbuilder`, reported as BestBuilder, and `sr-perftuner`, reported as PerfTuner, are listed under StarRupture-ModLoader; they are not in the default `plugins`,
+  (the private `StarRupture-Plugin-BestBuilder`, reported as BestBuilder, and `sr-perftuner`, reported as PerfTuner, are listed under StarRupture-ModLoader; they are not in the default `plugins`,
   and the client check has no secret that reads a private repository). A rig plugin whose owner `ci/plugin-owners.json` neither trusts
   nor restricts (MiniMap, PersistentIdFix) runs only at the `Pin` (tag and asset digest) in `ci/plugin-names.json`,
   in the client check as well as in the rig: the check's `plugin-plan` reads the same Pin,
