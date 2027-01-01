@@ -103,6 +103,16 @@ const RE_BIT = /^BitIndex: 0x([0-9A-Fa-f]+),/;
 export const KIND = { unknown: 0, class: 1, struct: 2, function: 3, blueprint: 4 };
 const kindOf = (word) => (word === 'Class' ? KIND.class : word === 'Function' ? KIND.function : /BlueprintGeneratedClass$/.test(word) ? KIND.blueprint : /Struct$|^PropertyBag$/.test(word) ? KIND.struct : KIND.unknown);
 
+// True for the types of a Blueprint asset, which the exe's PDB never has: its class, and the parameter
+// struct of a function that class owns. A Blueprint's class is named after its asset with _C
+// (`WBP_Foo.WBP_Foo_C.Fn`); a native function's path is `Module.Class.Function`.
+export function inNoPdb({ kind, path }) {
+  if (kind === KIND.blueprint) return true;
+  if (kind !== KIND.function) return false;
+  const [asset, owner] = path.split('.');
+  return owner === `${asset}_C`;
+}
+
 export function parseSdkHeaders(dir) {
   const classes = new Map();
   for (const file of readdirSync(dir).sort()) {
@@ -484,7 +494,7 @@ function formatCompare(r) {
 //   lazy <Member>                 a PluginLazyField looks Member up by name: optional
 // Only classes and keys in the table are listed: a use of something no key names never gates.
 export function usesLines(sizeUses, lazy, table, requests = []) {
-  const inTable = new Set(table.classes.filter((c) => c.kind !== KIND.blueprint).map((c) => c.name));
+  const inTable = new Set(table.classes.filter((c) => !inNoPdb(c)).map((c) => c.name));
   const keys = new Set(tableKeys(table));
   const lines = [];
   for (const k of [...new Set(requests)].sort(cmp)) if (keys.has(k)) lines.push(`request ${k}`);
@@ -496,7 +506,7 @@ export function usesLines(sizeUses, lazy, table, requests = []) {
 export function tableKeys(table) {
   const keys = [];
   for (const c of table.classes) {
-    if (c.kind === KIND.blueprint) continue;
+    if (inNoPdb(c)) continue;
     keys.push(c.name);
     for (const r of c.rows) keys.push(`${c.name}::${r.member}`);
   }

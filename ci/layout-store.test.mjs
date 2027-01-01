@@ -358,7 +358,7 @@ test('published cross-check: a file that is absent, unreadable, without rows for
 
 // A table as `layout-table.mjs gen` writes it for a run on another build: kBuiltCL is that build's, not the SDK's.
 const trow = (member, offset, size, mask = 0) => ({ member, offset, size, mask });
-const tclass = (name, rows = [], sizeOf = 0, kind = 1) => ({ name, sizeOf, alignOf: sizeOf ? 8 : 0, kind, path: '', rows });
+const tclass = (name, rows = [], sizeOf = 0, kind = 1, path = '') => ({ name, sizeOf, alignOf: sizeOf ? 8 : 0, kind, path, rows });
 const tableText = (classes, over = {}) => renderHeader({ cl: 129402, detail: 1, granularity: 2, classes, ...over });
 const SDK_HEADER = (cl = 127004) => `#pragma once\n\n// StarRupture\n// 5.6.1-${cl}+++Earth20+Neon\n\n#include "SDK/Basic.hpp"\n`;
 const TCLASSES = [
@@ -421,6 +421,16 @@ test('SDK cross-check: tables of several plugins are merged; a blueprint class i
   const conflicting = { name: 'table-B.h', text: tableText([tclass('AFoo', [trow('Bar', 20, 8)])]) };
   assert.throws(() => viaSdk({ ...sdk, tables: [...sdk.tables, conflicting] }), /AFoo::Bar: SDK table 0x14\/0x8\/0x0, record 0x10\/0x8\/0x0/);
   assert.throws(() => ref({ ...rec(swap('AFoo::Bar', { offset: 24 })), args: { headerText: headerWith(HROWS), fields: new Set(), sdkTables: sdk } }), /disagrees with the header's field rows/);
+});
+
+test('SDK cross-check: the parameters of a Blueprint function are not compared; a native function\'s still refuse', () => {
+  const params = (path) => tclass('Fn_Params', [trow('bSet', 0, 1, 0xff)], 1, 3, path);
+  const gone = [...RECS2, { key: 'Fn_Params', result: 'NOTYPE' }, { key: 'Fn_Params::bSet', result: 'NOTYPE' }];
+  assert.equal(viaSdk(sdkOf([...TCLASSES, params('WBP_Foo.WBP_Foo_C.SetPadding')]), gone).sdkCompared, viaSdk(sdkOf()).sdkCompared);
+  const native = sdkOf([...TCLASSES, params('Engine.Actor.SetPadding')]);
+  assert.throws(() => viaSdk(native, gone), /Fn_Params: SDK table 0x0\/0x1\/0x0, record NOTYPE/);
+  const wrong = [...RECS2, { key: 'Fn_Params', result: 'OK', size: 1 }, { key: 'Fn_Params::bSet', result: 'OK', offset: 4, size: 1, boolMask: 0xff }];
+  assert.throws(() => viaSdk(native, wrong), /Fn_Params::bSet: SDK table 0x0\/0x1\/0xff, record 0x4\/0x1\/0xff/);
 });
 
 test('reference: refuses malformed records', () => {

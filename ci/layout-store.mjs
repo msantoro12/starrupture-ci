@@ -70,7 +70,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ParseError } from './layout-diff.mjs';
 import { REFLECTED_SIZE_KEYS, keysFromCheck, readLayoutKeys } from './field-rows.mjs';
-import { KIND, parseHeader, parseLayoutReport } from './layout-table.mjs';
+import { inNoPdb, parseHeader, parseLayoutReport } from './layout-table.mjs';
 import { numberOf } from './map-mode.mjs';
 import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, MapError, buildMismatch, parse, parseFeed } from './version-map.mjs';
 
@@ -342,7 +342,7 @@ function sdkTableRows(sdk, built) {
     for (const c of table.classes) {
       // Every key a table of a released plugin names counts as asked for, whether or not it is compared.
       if (!ks) { released.add(c.name); for (const r of c.rows) released.add(`${c.name}::${r.member}`); }
-      if (c.kind === KIND.blueprint) continue;
+      if (inNoPdb(c)) continue;
       if (c.sizeOf !== 0) add({ key: c.name, offset: 0, size: c.sizeOf, mask: 0, isClass: true }, ks ? t.name : null);
       for (const r of c.rows) add({ key: `${c.name}::${r.member}`, offset: r.offset, size: r.size === 0 ? null : r.size, mask: r.mask, isClass: false }, ks ? t.name : null);
     }
