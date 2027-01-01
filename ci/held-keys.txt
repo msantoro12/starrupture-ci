@@ -3,7 +3,6 @@
 # (ci/MAP-MODE.md, "Held keys").
 # One key per line holds it in the client and server files; "<key> client" or "<key> server" holds one.
 # To release a key, delete its line.
-# Building keys: these wait until the whole set is proven in play.
 UCrBuildingComponent::PlacementLocation
 ACrAPHelper::SnapState
 FCrHelperSnapState
