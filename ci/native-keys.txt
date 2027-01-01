@@ -147,3 +147,21 @@ ModLoader FD3D12Texture::ResourceLocation optional
 ModLoader FD3D12ResourceLocation::UnderlyingResource optional
 ModLoader FD3D12Resource::DefaultResourceState optional
 ModLoader FD3D12Resource::Resource optional
+
+# BestBuilder reads these at fixed offsets: the Game-SDK has no name for them.
+# An optional line has a fallback in the plugin; a line without it is a
+# required request.
+BestBuilder FAuAPPayloadDataHandle::Data 0x0 0x8 0x00
+BestBuilder UCrBuildingComponent::HelperLocation optional
+BestBuilder UCrBuildingComponent::PlacementHit optional
+BestBuilder FHitResult::HitObjectHandle optional
+BestBuilder FActorInstanceHandle::ManagerInterface optional
+BestBuilder FActorInstanceHandle::InstanceIndex optional
+BestBuilder UCrBuildingComponent::HelperRotation optional
+BestBuilder UCrBuildingComponent::PillarsVisible optional
+BestBuilder UCrBuildingComponent::PositionLocked
+BestBuilder UCrBuildingComponent::VerticalSnap
+BestBuilder UCrBuildingComponent::WheelHeight
+BestBuilder UCrBuildingComponent::PlacementMode
+BestBuilder UCrBuildingComponent::LockedLevel
+BestBuilder ACrAPHelper::HasMoveTarget
