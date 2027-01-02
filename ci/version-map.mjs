@@ -1202,7 +1202,7 @@ export function main(argv) {
       const paddedFile = `${file}.padded.json`;
       const sizes = existsSync(paddedFile) ? JSON.parse(readFileSync(paddedFile, 'utf8')) : null;
       const out = restorePublished(map, published, cl, { ...lists, padded: sizes?.cl === cl ? sizes.padded : {} });
-      if (out.kept.length) save(map, `kept ${out.kept.length} published rows of CL-${cl}`);
+      if (out.kept.length) save(map, `kept ${out.kept.length} published rows of CL-${cl} that this run ${out.kept.some((k) => k.why === 'published at the padded size') ? 'did not measure or sized by parmsEnd' : 'did not measure'}`);
       for (const k of out.kept) process.stdout.write(`kept published ${k.name}: ${k.why}\n`);
       for (const d of out.differs) process.stdout.write(`measured other content than the published ${d}; if that is meant, ci/changed-rows.txt takes it with a reason\n`);
       if (opt.report) writeFileSync(opt.report, JSON.stringify({ cl, kept: out.kept, differs: out.differs }, null, 2) + '\n');

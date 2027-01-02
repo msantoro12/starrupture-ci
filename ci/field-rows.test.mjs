@@ -915,3 +915,13 @@ test('write names the padded rows in <header>.padded.json and removes an earlier
   write({ key: 'AssetRegistry_GetAssetsByClass', result: 'OK', offset: 0, size: 40 });
   assert.equal(existsSync(`${h}.padded.json`), false);
 });
+
+test('a class size change is judged on size alone: parmsEnd in one of the two reports is not a change', () => {
+  const key = 'AssetRegistry_GetAssetsByClass';
+  const k = unionKeys([parseKeys(KEYS + `field ${key}\n`)]);
+  for (const [b, n] of [[{ size: 40 }, { size: 40, parmsEnd: 34 }], [{ size: 40, parmsEnd: 34 }, { size: 40 }]]) {
+    const out = fieldRows(header(), { cl: 130000, keys: k, next: [...next(), { key, result: 'OK', ...n }], base: [...base(), { key, result: 'OK', ...b }] });
+    assert.deepEqual(out.problems, []);
+    assert.equal(out.notes.some((x) => x.includes('size changed')), false);
+  }
+});
