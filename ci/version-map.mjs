@@ -849,8 +849,10 @@ export function preserveCheck(next, published, { retired = NO_ROWS, changed = NO
 // changed list names it). A retired row is left alone, and so is a changed-list row the run measured; one
 // the run left out is put back, since the list excuses a change and never a loss. A run whose build row is
 // not the published one (another exe at the same CL) keeps nothing: its rows are not the published rows.
+// `padded` ({ key: size }, from field-rows.mjs) names the params structs this run sized by parmsEnd: a published row at
+// that padded size, with the same offset and mask, is put back over the measured one, unless the changed list names it.
 // Returns { kept: [{ name, why }], differs: [name] }.
-export function restorePublished(map, published, cl, { retired = NO_ROWS, changed = NO_ROWS } = {}) {
+export function restorePublished(map, published, cl, { retired = NO_ROWS, changed = NO_ROWS, padded = {} } = {}) {
   need(map.flavour === 'loader', "the published feed is the loader map's");
   const kept = [];
   const differs = [];
@@ -876,7 +878,12 @@ export function restorePublished(map, published, cl, { retired = NO_ROWS, change
   for (const p of published.fields.filter((r) => r.cl === cl && !isRetired(retired, 'field', r.key, cl))) {
     const have = map.fields.find((r) => fieldId(r) === fieldId(p));
     if (have) {
-      if (canon(have) !== canon(p) && !changed.has('field', p.key, cl)) differs.push(`field ${rowName(p)}`);
+      if (canon(have) !== canon(p) && !changed.has('field', p.key, cl)) {
+        if (padded[p.key] === p.size && have.offset === p.offset && have.mask === p.mask) {
+          map.fields[map.fields.indexOf(have)] = { ...p };
+          kept.push({ name: `field ${rowName(p)}`, why: 'published at the padded size' });
+        } else differs.push(`field ${rowName(p)}`);
+      }
       continue;
     }
     const gone = (map.absentFields ?? []).some((r) => fieldId(r) === fieldId(p));
@@ -1191,8 +1198,11 @@ export function main(argv) {
     if (cmd === 'restore-published') {
       const cl = num(opt, 'cl', { required: true });
       const map = load();
-      const out = restorePublished(map, published, cl, lists);
-      if (out.kept.length) save(map, `kept ${out.kept.length} published rows of CL-${cl} that this run did not measure`);
+      // Written by field-rows.mjs beside the header; one for another build is not this run's.
+      const paddedFile = `${file}.padded.json`;
+      const sizes = existsSync(paddedFile) ? JSON.parse(readFileSync(paddedFile, 'utf8')) : null;
+      const out = restorePublished(map, published, cl, { ...lists, padded: sizes?.cl === cl ? sizes.padded : {} });
+      if (out.kept.length) save(map, `kept ${out.kept.length} published rows of CL-${cl}`);
       for (const k of out.kept) process.stdout.write(`kept published ${k.name}: ${k.why}\n`);
       for (const d of out.differs) process.stdout.write(`measured other content than the published ${d}; if that is meant, ci/changed-rows.txt takes it with a reason\n`);
       if (opt.report) writeFileSync(opt.report, JSON.stringify({ cl, kept: out.kept, differs: out.differs }, null, 2) + '\n');
