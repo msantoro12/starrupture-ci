@@ -51,7 +51,7 @@ const GROUPS = {
     files: ['sr-client-check.yml'], queueMax: true, cancelInProgress: false, publishes: true,
   },
   'sr-client-rig': {
-    files: ['sr-client-check.yml', 'sr-client-rig.yml', 'sr-data-extract.yml', 'sr-layout-scan.yml', 'sr-private-check.yml', 'sr-symbol-lookup.yml'],
+    files: ['sr-client-check.yml', 'sr-client-rig.yml', 'sr-data-extract.yml', 'sr-layout-scan.yml', 'sr-pinned-launch.yml', 'sr-private-check.yml', 'sr-symbol-lookup.yml'],
     queueMax: true, cancelInProgress: false, publishes: false,
   },
   "${{ inputs.test_autopilot == true && 'vmap-layouts-rehearsal' || 'vmap-layouts' }}": {
