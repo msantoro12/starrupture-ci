@@ -95,7 +95,7 @@ The client rig is a required gate on the unattended path (owner: version updates
 verified and deployed with the GitHub rig). After `candidate-loader`, the jobs `rig-branch`
 and `rig-other` call `sr-client-rig.yml` with the candidate (`candidate_run_id` = this run,
 `candidate_artifact` and `expect` from `candidate-loader`), the default plugin set (the
-Latest releases of the nine plugins of msantoro12 and StarRupture-ModLoader, and the reviewed releases of
+Latest releases of the ten plugins of msantoro12 and StarRupture-ModLoader, and the reviewed releases of
 MiniMap and PersistentIdFix) and both Steam secrets by name. They run
 one after the other, `rig-other` after `rig-branch` whatever its result. `rig-branch` runs on the Steam branch the check is
 for and gets `map-mode`'s `expect_refused`; `rig-other` runs on the other branch Steam lists

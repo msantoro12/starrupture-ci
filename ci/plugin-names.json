@@ -1,4 +1,5 @@
 [
+  {"Name": "BestBuilder", "Repo": "StarRupture-Plugin-BestBuilder", "LogName": "Best Builder", "Asset": "BestBuilder"},
   {"Name": "BetterCheats", "Repo": "StarRupture-Plugin-BetterCheats", "LogName": "BetterCheats", "Asset": "BetterCheats"},
   {"Name": "BetterDrone", "Repo": "StarRupture-Plugin-BetterDrone", "LogName": "BetterDrone", "Asset": "BetterDrone"},
   {"Name": "CameraControls", "Repo": "StarRupture-Plugin-CameraControls", "LogName": "CameraControls", "Asset": "CameraControls"},

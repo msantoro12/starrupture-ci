@@ -381,7 +381,7 @@ function Get-CompatJudgement($Ml, $Boot, $Set = $null, [bool]$Fallback = $false)
     if ($listed.Count -gt 0 -and $Ml) {
         $optional = Get-OptionalKeys
         foreach ($l in $Ml) {
-            if ($l -cnotmatch '\[Map\] (\S+): feature "(.+?)" is off') { continue }
+            if ($l -cnotmatch '\[Map\] (.+?): feature "(.+?)" is off') { continue }
             $plugin = $Matches[1]; $title = $Matches[2]
             $keys = @()
             if ($l -cmatch ('\[Map\] ' + [regex]::Escape($plugin) + ': feature "' + [regex]::Escape($title) + '" is off: (.*?) \([^()]*\)\s*$')) {
@@ -451,7 +451,7 @@ $script:NamedLines = @(
     @{ Kind = 'refused'; Re = "Plugin '([^']+)' was NOT loaded: " },
     @{ Kind = 'refused'; Re = "Plugin '([^']+)' was built for a .+ build but this is a .+ build -- refusing to load" },
     @{ Kind = 'refused'; Re = "\[HookScan\] '([^']+)' will NOT be loaded" },
-    @{ Kind = 'initfailed'; Re = 'Plugin initialization failed: (\S+)' }
+    @{ Kind = 'initfailed'; Re = 'Plugin initialization failed: (.+?)\s*$' }
 )
 # ... or only the DLL path (capture 1), which set.json's optional "dll" resolves.
 $script:PathLines = @(
@@ -903,7 +903,7 @@ function Invoke-ClientVerdict {
     $strangers = @()
     if ($ml) {
         foreach ($l in $ml) {
-            if ($l -cmatch 'Plugin info - Name: ([^,]+),' -or $l -cmatch 'Successfully loaded plugin DLL: (\S+) ') {
+            if ($l -cmatch 'Plugin info - Name: ([^,]+),' -or $l -cmatch 'Successfully loaded plugin DLL: (.+?) v\S+(?: \(|\s*$)') {
                 if ($Matches[1] -cnotin $names -and $Matches[1] -cnotin $strangers) { $strangers += $Matches[1] }
             }
         }

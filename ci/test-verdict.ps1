@@ -172,6 +172,12 @@ function Read-FxJson([string]$n) { Get-Content -LiteralPath (Join-Path $fx $n) -
 function Drop($c, [string]$re) { $c.ml = @($c.ml | Where-Object { $_ -notmatch $re }) }
 function Plugin($c, [string]$repo) { $c.set.plugins | Where-Object { $_.repo -eq $repo } }
 
+# Codex logs its name with a space, as Best Builder does.
+function Use-SpacedName($c) {
+    $c.ml = $c.ml -creplace '\bCodex\b(?!\.dll)', 'Co Dex'
+    (Plugin $c 'Codex').logName = 'Co Dex'
+}
+
 function New-ClientCase([string]$Name, [scriptblock]$Mutate) {
     $d = Join-Path $root "client-$Name"; New-Item -ItemType Directory $d | Out-Null
     $c = @{
@@ -244,6 +250,10 @@ $clientCases = [ordered]@{
  'init_summary_more'       = @{ Mut = { param($c) $c.ml = $c.ml -replace '9 initialized, 0 failed \(of 9', '10 initialized, 0 failed (of 10' }; Fail = 'plugins_initialized' }
  'plugin_init_failed'      = @{ Mut = { param($c) $c.ml += "$($sig)Plugin initialization failed: Waila" };                  Fail = 'plugin_no_fault_WAILA' }
  'plugin_not_initialized'  = @{ Mut = { param($c) Drop $c 'Plugin initialized: Waila$' };                                  Fail = 'plugin_initialized_WAILA' }
+ # A plugin name with a space is read whole
+ 'spaced_name_good'        = @{ Mut = { param($c) Use-SpacedName $c } }
+ 'spaced_name_init_failed' = @{ Mut = { param($c) Use-SpacedName $c; $c.ml += "$($sig)Plugin initialization failed: Co Dex" }; Fail = 'plugin_no_fault_Codex' }
+ 'spaced_name_stranger'    = @{ Mut = { param($c) Use-SpacedName $c; $c.ml += "$($sig)Successfully loaded plugin DLL: Co Evil v6.6.6 (PluginInit deferred)" }; Fail = 'no_unexpected_plugin' }
  # Declared refusals
  'expect_refused_loaded'   = @{ Mut = { param($c) (Plugin $c 'Compass').expectRefused = $true };                           Fail = 'plugin_not_loaded_Compass' }
  'expect_refused_no_line'  = @{ Mut = { param($c) (Plugin $c 'Compass').expectRefused = $true; Drop $c 'Compass' };       Fail = 'plugin_refusal_line_Compass' }
@@ -506,6 +516,7 @@ $rigCases = [ordered]@{
  'compat no changes list'     = @{ Run = $tb; Mut = { param($c) $c.compat = [regex]::Replace($c.compat, '(?s),\s*"changes":.*\}\s*$', "`n}") };       Fail = 'compat_report_ok' }
  'compat unknown outcome'     = @{ Run = $tb; Mut = { param($c) Edit-Report $c '"outcome": "partial"' '"outcome": "fine"' };                          Fail = 'compat_report_ok' }
  'compat listed not written'  = @{ Run = $tb; Mut = { param($c) $c.boot.compat_reports = @() };                                                       Fail = 'compat_report_ok' }
+ 'compat feature off, spaced' = @{ Run = $tb; Mut = { param($c) Use-SpacedName $c; $c.ml += "$($sig)[Map] Co Dex: feature ""Hover details"" is off: UCrFoo::Bar ($offWhy)" }; Fail = 'compat_report_ok' }
  'compat feature off'         = @{ Run = $tb; Mut = { param($c) $c.ml += "$($sig)[Map] Waila: feature ""Hover details"" is off: UCrFoo::Bar ($offWhy)" }; Fail = 'compat_report_ok' }
  # A feature off is accepted only when every key the loader names is optional for that plugin
  'feature off, keys optional' = @{ Run = $tb; Mut = { param($c) $c.ml += "$($sig)[Map] BetterDrone: feature ""$hotbarTitle"" is off: $hotbarKeys ($offWhy)" } }

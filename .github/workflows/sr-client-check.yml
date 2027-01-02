@@ -3112,7 +3112,7 @@ jobs:
             const entries = (process.env.PLUGINS || "").split(/\s+/).filter(Boolean);
             const built = entries.map((e) => table.find((t) => t.Repo === e.split("@")[0].split("/").pop())?.LogName ?? planName(e));
             // A plugin not in plugin-names.json yet (no release to rig) may report a name that is not its repo name
-            // (Best Builder for StarRupture-Plugin-BestBuilder). Its scan file is named after the plan name, so the stem counts too.
+            // (as Best Builder does for StarRupture-Plugin-BestBuilder). Its scan file is named after the plan name, so the stem counts too.
             const planNames = entries.map(planName);
             for (const f of fs.readdirSync("res").filter((n) => /^plugin-.*\.json$/.test(n)).sort()) {
               const name = JSON.parse(fs.readFileSync("res/" + f, "utf8")).plugin?.name;
