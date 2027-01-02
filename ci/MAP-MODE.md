@@ -789,6 +789,7 @@ the chain step runs `version-map.mjs restore-published` for the run's build:
   with fewer owners. A real published row is never replaced by an absent one.
 - A params struct row published at the padded size, with the same offset and mask, is put back over the
   `parmsEnd` one the run measured (`field-rows.mjs` lists those sizes in `<header>.padded.json`).
+  The server header does the same when it takes the published server file (`map-mode.mjs server` writes the list).
 - Any other row the run measured with other content (offset, size, mask, address or pattern) stays as measured.
   The preserve check then holds on it, and the message says so: add the row to `ci/changed-rows.txt`
   with a reason if the new content is right.

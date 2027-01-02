@@ -177,6 +177,25 @@ test('takeBase: a row both hold with other content is a hold that names it, and 
   } finally { s.done(); }
 });
 
+test('takeBase: a published row at the padded size the run listed beside the header is taken, not a hold', async () => {
+  const s = scratch();
+  try {
+    const header = s.write('h.h', reducedHeader());
+    const take = () => takeBase({ header, dir: s.p('d'), repo: 'o/r', run: fakeGh({ api: [hasFeed] }).run, extraArgs: TEST_KEY, ...noSleep });
+    const size = () => parse(readFileSync(header, 'utf8')).fields.find((f) => f.key === 'ATest::Native' && f.cl === 130001).size;
+    await take();
+    assert.equal(size(), 4);
+    const m = parse(readFileSync(header, 'utf8'));
+    m.fields.find((f) => f.key === 'ATest::Native').size = 3;
+    writeFileSync(header, emit(m));
+    assert.equal((await take()).ok, false);
+    s.write('h.h.padded.json', JSON.stringify({ cl: 130001, padded: { 'ATest::Native': 4 } }));
+    const r = await take();
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(size(), 4);
+  } finally { s.done(); }
+});
+
 test('takeBase: a file whose signature is refused is a hold, never a base', async () => {
   const s = scratch();
   try {

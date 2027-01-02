@@ -96,7 +96,7 @@ import { pathToFileURL } from 'node:url';
 import { ParseError } from './layout-diff.mjs';
 import { diffLayoutReports, parseLayoutReport, selectKeys } from './layout-table.mjs';
 import { parseNativeKeys } from './apply-proposals.mjs';
-import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, MapError, addAbsentField, addField, emit, parse, parseHeld, parseKeys, unionKeys, wholeSize } from './version-map.mjs';
+import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, MapError, addAbsentField, addField, emit, parse, parseHeld, paddedFile, parseKeys, unionKeys, wholeSize, writePadded } from './version-map.mjs';
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const hex = (n) => '0x' + n.toString(16).toUpperCase();
@@ -462,9 +462,8 @@ export function main(argv) {
     return EXIT_ERROR;
   }
   // For version-map.mjs restore-published: a published row at the padded size is kept. One left by an earlier run is removed.
-  const paddedFile = `${header}.padded.json`;
   try {
-    rmSync(paddedFile, { force: true });
+    rmSync(paddedFile(header), { force: true });
     const keys = fromCheck
       ? keysFromCheck(readFileSync(o['native-keys'], 'utf8'), readLayoutKeys(o['layout-keys']))
       : unionKeys(o.keys.map((p) => parseKeys(readFileSync(p, 'utf8'), p)));
@@ -479,7 +478,7 @@ export function main(argv) {
       return EXIT_VIOLATION;
     }
     writeFileSync(header, out.text);
-    if (Object.keys(out.padded).length) writeFileSync(paddedFile, JSON.stringify({ cl: Number(o.cl), padded: out.padded }) + '\n');
+    writePadded(header, Number(o.cl), out.padded);
     process.stdout.write(`field-rows: ${out.added} rows added${out.absent.length ? `, ${out.absent.length} absent (${out.absent.map((p) => p.key).join(', ')})` : ''}\n`);
     for (const [owner, list] of Object.entries(out.degraded)) process.stdout.write(`field-rows: ${owner} degraded: ${list.map((d) => `${d.key} off (${d.severity})`).join(', ')}\n`);
     return EXIT_OK;
