@@ -2,6 +2,7 @@
 // Prints counts, yes/no answers and a fixed reason code, never a line or a name from either file.
 //
 //   node ci/pinned-launch-judge.mjs <out folder>
+//   node ci/pinned-launch-judge.mjs --install-code <rig-reason.txt>   the code of a failed install
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,6 +53,22 @@ export function judge(log, boot, pins = PINS) {
   return r;
 }
 
+// The reasons ci/client-rig-launch.ps1 gives for a failed install. Each must be the whole text:
+// anything else is OTHER, so no part of a message reaches the log.
+const INSTALL_REASONS = [
+  ['LOGIN_REJECTED', /^Steam rejected the saved CI login: run steam-ci-login\.ps1 -Renew$/],
+  ['RATE_LIMITED', /^Steam rate-limited the CI login; run the rig again later$/],
+  ['NO_LICENSE', /^The CI Steam account does not own StarRupture \(app \d+\)$/],
+  ['WRONG_BUILD', /^Steam installed the wrong thing for branch [\w.]+: branch '[\w.]*', build '\d*'$/],
+  ['NOT_INSTALLED', /^The game client did not install$/],
+];
+
+export function installCode(text) {
+  if (typeof text !== 'string') return 'OTHER';
+  const reason = text.replace(/^\uFEFF/, '').replace(/\r?\n$/, '');
+  return INSTALL_REASONS.find(([, rx]) => rx.test(reason))?.[0] ?? 'OTHER';
+}
+
 export function report(r) {
   const yn = (v) => (v ? 'yes' : 'no');
   return [
@@ -62,12 +79,18 @@ export function report(r) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  let r;
-  try {
-    const dir = process.argv[2];
-    const boot = JSON.parse(readFileSync(join(dir, 'boot.json'), 'utf8').replace(/^\uFEFF/, ''));
-    r = judge(readFileSync(join(dir, 'modloader.log'), 'utf8'), boot);
-  } catch { r = judge('', null); }
-  console.log(report(r));
-  process.exitCode = r.reason === 'OK' ? 0 : 1;
+  if (process.argv[2] === '--install-code') {
+    let text = null;
+    try { text = readFileSync(process.argv[3], 'utf8'); } catch { /* no reason was written: OTHER */ }
+    console.log(installCode(text));
+  } else {
+    let r;
+    try {
+      const dir = process.argv[2];
+      const boot = JSON.parse(readFileSync(join(dir, 'boot.json'), 'utf8').replace(/^\uFEFF/, ''));
+      r = judge(readFileSync(join(dir, 'modloader.log'), 'utf8'), boot);
+    } catch { r = judge('', null); }
+    console.log(report(r));
+    process.exitCode = r.reason === 'OK' ? 0 : 1;
+  }
 }

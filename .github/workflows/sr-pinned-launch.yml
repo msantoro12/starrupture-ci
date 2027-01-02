@@ -79,7 +79,13 @@ jobs:
             $global:LASTEXITCODE = 0
             & .\ci\client-rig-launch.ps1 -Phase Install -Branch $pick[0] *> (Join-Path $env:RUNNER_TEMP 'pinned-install.log')
             if ($LASTEXITCODE -ne 0) { throw 'install' }
-          } catch { Write-Host '::error::the install step failed (details are not printed)'; exit 1 }
+          } catch {
+            # One fixed code word, never the reason's text.
+            $code = "$(node ci/pinned-launch-judge.mjs --install-code (Join-Path $env:RUNNER_TEMP 'rig-reason.txt') 2>$null)"
+            if ($code -cnotin 'LOGIN_REJECTED', 'RATE_LIMITED', 'NO_LICENSE', 'WRONG_BUILD', 'NOT_INSTALLED') { $code = 'OTHER' }
+            Write-Host "::error::the install step failed: $code"
+            exit 1
+          }
           exit 0
 
       - name: Remove the login before the source arrives
