@@ -326,12 +326,20 @@ if (alert) {
   lines.push(`Alert: ${title}`);
 }
 
+// One branch in the summary. The state keeps a branch Steam dropped, so its recorded id is marked as such.
+const branchLine = (name, v, live) => {
+  if (!live) return `${name} ${v.buildid} (recorded, not read this run)`;
+  if (!live[name]) return `${name} not listed by Steam now (last recorded ${v.buildid}, updated ${iso(v.timeupdated)})`;
+  return `${name} ${v.buildid}`;
+};
+
 // Job summary + log
 const summary = [
   '### Steam watch',
   ...APPS.map((a) => {
     const b = state.apps[a.id]?.branches ?? {};
-    return `- ${a.name} (${a.id}): ` + (Object.entries(b).map(([n, v]) => `${n} ${v.buildid}`).join(', ') || 'no data');
+    const live = a.id === CLIENT_APP ? clientLive : serverLive;
+    return `- ${a.name} (${a.id}): ` + (Object.entries(b).map(([n, v]) => branchLine(n, v, live)).join(', ') || 'no data');
   }),
   ...changes.map((c) => `- CHANGED ${c.app.name}/${c.branch}: ${c.was ?? 'new'} -> ${c.now}`),
   ...seeded.map((n) => `- Seeded baseline for ${n} (no alert)`),

@@ -182,6 +182,8 @@ test('a client branch Steam no longer lists is neither checked nor paired, and i
   assert.deepEqual(JSON.parse(r.outputs.client_matrix), [{ branch: 'public', buildid: '101', other_buildid: '' }]);
   // Read-only: a partial answer must not forget a real branch, so the recorded entry stays.
   assert.equal(r.state.apps[CLIENT].branches.public_test_branch.buildid, '110');
+  // The summary says so, with the date of the record, and prints no build id as if it were current.
+  assert.ok(r.log.includes('- StarRupture (1631270): public 101, public_test_branch not listed by Steam now (last recorded 110, updated 1970-01-01T00:18:20Z)'), r.log);
   // A forced run lists only what Steam lists now, and the alert body names no vanished branch.
   const forced = await withApi(gone, (base) => run(base, recorded, ['--force']));
   assert.deepEqual(JSON.parse(forced.outputs.client_matrix), [{ branch: 'public', buildid: '101', other_buildid: '' }]);
