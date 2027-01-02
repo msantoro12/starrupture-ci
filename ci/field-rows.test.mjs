@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -875,4 +875,43 @@ test('a held key gets no row and gates nothing: not gone, not unreadable, not as
   assert.deepEqual(parse(out.text).absentFields ?? [], []);
   assert.ok(['UCrGameInstance', 'UCrOld', 'ACrCrafter'].every((c) => out.covered.includes(c)), 'decide counts the class as settled');
   assert.ok(out.notes.some((x) => x.startsWith('UCrOld::Removed: held')));
+});
+
+const parms = (key, size, parmsEnd) => ({ key, result: 'OK', offset: 0, size, parmsEnd, boolMask: 0 });
+
+test('a class key row takes parmsEnd; a member row never does; a padded header row is kept', () => {
+  const k = unionKeys([parseKeys(KEYS + 'native AssetRegistry_GetAssetsByClass\nnative AActor\n')]);
+  const n = [...next().slice(1), { ...next()[0], parmsEnd: 0xc }, parms('AssetRegistry_GetAssetsByClass', 40, 34), { key: 'AActor', result: 'OK', size: 680 }, parms('WidgetBlueprintLibrary_SetInputMode_GameOnly', 16, 9)];
+  const args = { cl: 130000, keys: k, next: n, base: base(), carried: ['WidgetBlueprintLibrary_SetInputMode_GameOnly'] };
+  const out = fieldRows(header(), args);
+  assert.deepEqual(out.problems, []);
+  assert.equal(row(out.text, 'AssetRegistry_GetAssetsByClass').size, 34);
+  assert.equal(row(out.text, 'WidgetBlueprintLibrary_SetInputMode_GameOnly').size, 9);
+  assert.equal(row(out.text, 'AActor').size, 680);
+  assert.equal(row(out.text, 'UCrGameInstance::ServerSessionName').size, 0x10);
+  assert.deepEqual(out.padded, { AssetRegistry_GetAssetsByClass: 40, WidgetBlueprintLibrary_SetInputMode_GameOnly: 16 });
+  const map = parse(header());
+  addField(map, { key: 'AssetRegistry_GetAssetsByClass', cl: 130000, offset: 0, size: 40 });
+  const kept = fieldRows(emit(map), args);
+  assert.deepEqual(kept.problems, []);
+  assert.equal(row(kept.text, 'AssetRegistry_GetAssetsByClass').size, 40);
+  const other = parse(header());
+  addField(other, { key: 'AssetRegistry_GetAssetsByClass', cl: 130000, offset: 0, size: 48 });
+  assert.equal(fieldRows(emit(other), args).text, null, 'a published size that is neither value is refused');
+});
+
+test('write names the padded rows in <header>.padded.json and removes an earlier run\'s file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'field-rows-padded-'));
+  const h = join(dir, 'h.h');
+  const write = (entry) => {
+    writeFileSync(h, header());
+    writeFileSync(join(dir, 'n.json'), JSON.stringify({ keys: [entry] }));
+    writeFileSync(join(dir, 'k.txt'), 'native AssetRegistry_GetAssetsByClass\n');
+    const run = spawnSync(process.execPath, [TOOL, 'write', h, '--cl', '130000', '--next', join(dir, 'n.json'), '--base-missing', 'nothing stored', '--keys', join(dir, 'k.txt')], { encoding: 'utf8', windowsHide: true });
+    assert.equal(run.status, 0, run.stderr);
+  };
+  write(parms('AssetRegistry_GetAssetsByClass', 40, 34));
+  assert.deepEqual(JSON.parse(readFileSync(`${h}.padded.json`, 'utf8')), { cl: 130000, padded: { AssetRegistry_GetAssetsByClass: 40 } });
+  write({ key: 'AssetRegistry_GetAssetsByClass', result: 'OK', offset: 0, size: 40 });
+  assert.equal(existsSync(`${h}.padded.json`), false);
 });
