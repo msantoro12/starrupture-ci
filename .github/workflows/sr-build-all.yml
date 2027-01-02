@@ -105,6 +105,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      min: ${{ steps.levels.outputs.min }}
+      max: ${{ steps.levels.outputs.max }}
     steps:
       - name: Check the loader repository
         run: |
@@ -134,24 +137,19 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Compare PLUGIN_INTERFACE_VERSION with what the loader accepts
-        run: |
-          # A plugin built against an interface version outside the loader's
-          # [MIN, MAX] is refused at load time. An unreadable header fails
-          # here instead of being skipped, because nobody reads a CI log line.
-          define() { sed -nE "s/^[[:space:]]*#define[[:space:]]+$2[[:space:]]+([0-9]+).*/\1/p" "$1" | head -n1; }
-          sdk="$(define plugin-sdk/include/plugin_interface.h PLUGIN_INTERFACE_VERSION)"
-          min="$(define loader/StarRupture-ModLoader-Core/plugins/plugin_interface.h PLUGIN_INTERFACE_VERSION_MIN)"
-          max="$(define loader/StarRupture-ModLoader-Core/plugins/plugin_interface.h PLUGIN_INTERFACE_VERSION_MAX)"
-          if [ -z "$sdk" ] || [ -z "$min" ] || [ -z "$max" ]; then
-            echo "::error::Could not read PLUGIN_INTERFACE_VERSION (SDK='$sdk') or MIN/MAX (loader='$min'/'$max')"
-            exit 1
-          fi
-          if [ "$sdk" -lt "$min" ] || [ "$sdk" -gt "$max" ]; then
-            echo "::error::INTERFACE VERSION MISMATCH: plugins build against $sdk but the loader accepts [$min, $max]; it will refuse them"
-            exit 1
-          fi
-          echo "Interface version OK: building against $sdk, loader accepts [$min, $max]."
+      - name: Check out the interface check
+        uses: actions/checkout@v7.0.1
+        with:
+          path: ci-actions
+          sparse-checkout: ci
+          persist-credentials: false
+
+      # Judges the level a plugin declares by default, not the SDK header's own
+      # version. An unreadable header fails here instead of being skipped,
+      # because nobody reads a CI log line.
+      - name: Compare the declared interface level with what the loader accepts
+        id: levels
+        run: node ci-actions/ci/interface-check.mjs headers plugin-sdk/include/plugin_interface.h loader/StarRupture-ModLoader-Core/plugins/plugin_interface.h
 
   # ---- Loader (Client, Server) -----------------------------------------
   loader:
@@ -231,6 +229,9 @@ jobs:
   # ---- Plugins ----------------------------------------------------------
   plugin:
     name: ${{ matrix.name }}
+    # For the loader's accepted range; builds even when interface-check fails.
+    needs: interface
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -363,6 +364,27 @@ jobs:
           path: build/Server Release/Plugins/${{ matrix.dll }}
           if-no-files-found: error
           retention-days: 3
+
+      # A plugin whose project raises PLUGIN_NEEDS_INTERFACE declares more than
+      # the level interface-check judged. The DLL is read, never loaded.
+      - name: Check out the interface check
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v7.0.1
+        with:
+          path: ci-actions
+          sparse-checkout: ci
+          persist-credentials: false
+
+      - name: Check the interface level the plugin declares
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          LOADER_MIN: ${{ needs.interface.outputs.min }}
+          LOADER_MAX: ${{ needs.interface.outputs.max }}
+        run: |
+          # A build that failed left no DLL; its own step already failed the job.
+          $dlls = @("build/Client Release/Plugins/${{ matrix.dll }}", "build/Server Release/Plugins/${{ matrix.dll }}" | Where-Object { Test-Path $_ })
+          node ci-actions/ci/interface-check.mjs dll "$env:LOADER_MIN" "$env:LOADER_MAX" @dlls
 
   # ---- Result per component --------------------------------------------
   report:
