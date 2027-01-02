@@ -279,7 +279,7 @@ test('map step: a plugin with a spaced PluginInfo name that is not in plugin-nam
   writeFileSync(join(dir, 'res', 'scanner.json'), '{}');
   writeFileSync(join(dir, 'res', 'plugin-BestBuilder.json'), JSON.stringify({ plugin: { name: 'Best Builder' } }));
   writeFileSync(join(dir, 'res', 'plugin-MiniMap.json'), JSON.stringify({ plugin: { name: 'MiniMap' } }));
-  const plugins = 'StarRupture-ModLoader/sr-bestbuilder@feat/build-anywhere';
+  const plugins = 'StarRupture-ModLoader/StarRupture-Plugin-BestBuilder@feat/build-anywhere';
   const r = spawnSync(process.execPath, ['-e', script, '1'], { cwd: dir, env: { ...process.env, PLUGINS: plugins, LOADER_REF: 'v1' }, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
   const scans = JSON.parse(readFileSync(join(dir, 'scans.json'), 'utf8')).scans;
@@ -1837,9 +1837,9 @@ test('B1 plan: another author\'s plugin without a usable Pin is not fetched at a
   assert.match(branch.text.replace(/\s+/g, ' '), /allowed only as owner\/repo@latest-release, which is its reviewed release/);
 });
 
-const BB_REPO = 'StarRupture-ModLoader/sr-bestbuilder';
+const BB_REPO = 'StarRupture-ModLoader/StarRupture-Plugin-BestBuilder';
 
-test('plan: the private plugins listed in plugin-owners.json (sr-bestbuilder as BestBuilder, sr-perftuner as PerfTuner) are unpinned and never hosted', { skip: !powershell }, () => {
+test('plan: the private plugins listed in plugin-owners.json (StarRupture-Plugin-BestBuilder as BestBuilder, sr-perftuner as PerfTuner) are unpinned and never hosted', { skip: !powershell }, () => {
   const p = planRun({ plugins: `${BB_REPO}@feat/build-anywhere` });
   assert.equal(p.r.status, 0, p.text);
   const b = planEntry(p, 'BestBuilder');
@@ -1860,7 +1860,7 @@ test('plan: the private plugins listed in plugin-owners.json (sr-bestbuilder as 
 });
 
 test('plan: a private repository of the organisation that is not listed is refused, as are the old owner and an unknown one', { skip: !powershell }, () => {
-  for (const entry of ['StarRupture-ModLoader/website@main', 'GoodStuffSoftware/sr-bestbuilder@main', 'StarRupture-ModLoader/website@latest-release', 'StarRupture-ModLoader/StarRupture-Plugin-/x@main', 'SomeoneElse/StarRupture-Plugin-X@main']) {
+  for (const entry of ['StarRupture-ModLoader/website@main', 'GoodStuffSoftware/StarRupture-Plugin-BestBuilder@main', 'StarRupture-ModLoader/website@latest-release', 'StarRupture-ModLoader/StarRupture-Plugin-/x@main', 'SomeoneElse/StarRupture-Plugin-X@main']) {
     const p = planRun({ plugins: entry });
     assert.notEqual(p.r.status, 0, entry);
     // PowerShell 7 colours the error and wraps it behind a gutter ("| "); read the message without either.
@@ -2064,7 +2064,7 @@ test('bases: no workflow, script or doc reads a default base from the stale gss 
   const entries = defaultOf(call, 'plugins').split(' ');
   assert.equal(entries.length, 11);
   assert.deepEqual(entries.slice(9), ['LetMeInside/StarRupture-Plugin-MiniMap@latest-release', 'LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release']);
-  assert.ok(!/sr-bestbuilder|sr-perftuner/.test(defaultOf(call, 'plugins')), 'the private plugins stay out of the defaults');
+  assert.ok(!/StarRupture-Plugin-BestBuilder|sr-perftuner/.test(defaultOf(call, 'plugins')), 'the private plugins stay out of the defaults');
   assert.equal(entries.filter((e) => /^StarRupture-ModLoader\/StarRupture-Plugin-[A-Za-z]+@main$/.test(e)).length, 9);
 });
 

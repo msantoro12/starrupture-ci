@@ -15,7 +15,7 @@
       "StarRupture-Plugin-ServerUtility": "ServerUtility",
       "StarRupture-Plugin-WAILA": "WAILA",
       "StarRupture-Plugin-WaveOptimiser": "WaveOptimiser",
-      "sr-bestbuilder": "BestBuilder",
+      "StarRupture-Plugin-BestBuilder": "BestBuilder",
       "sr-perftuner": "PerfTuner"
     },
     "AlienXAXS": {
