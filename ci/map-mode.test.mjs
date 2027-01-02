@@ -1322,3 +1322,19 @@ test('write and complete with --held: a held function key gets no row, refuses n
   assert.match(tool('complete', h, '--cl', '130000').stderr, /missing: GWorld/);
   assert.doesNotMatch(tool('complete', h, '--cl', '130000', '--held', held).stderr, /GWorld/);
 });
+
+test('server: a params struct row takes parmsEnd, a published padded row stands, and any other size is a problem', () => {
+  const entries = [{ key: 'GameplayStatics_GetAllActorsOfClass', result: 'OK', size: 32, parmsEnd: 32 }, { key: 'WidgetBlueprintLibrary_SetInputMode_GameAndUIEx', result: 'OK', size: 24, parmsEnd: 19 }, { key: 'UCrX::Member', result: 'OK', offset: 8, size: 24, parmsEnd: 19 }];
+  const input = serverInput({ layout: entries, scan: [] });
+  const size = (out, key) => out.map.fields.find((f) => f.key === key).size;
+  const first = serverMode(null, input);
+  assert.deepEqual(first.problems, []);
+  assert.equal(size(first, 'WidgetBlueprintLibrary_SetInputMode_GameAndUIEx'), 19);
+  assert.equal(size(first, 'UCrX::Member'), 24);
+  assert.equal(size(first, 'GameplayStatics_GetAllActorsOfClass'), 32);
+  const published = (value) => serverMode(first.text.replaceAll('0x13, 0x00', `${value}, 0x00`), input);
+  const kept = published('0x18');
+  assert.deepEqual(kept.problems, []);
+  assert.equal(size(kept, 'WidgetBlueprintLibrary_SetInputMode_GameAndUIEx'), 24);
+  assert.equal(published('0x20').problems.length, 1);
+});

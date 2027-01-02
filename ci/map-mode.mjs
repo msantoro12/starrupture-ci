@@ -58,7 +58,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   EXIT_BAD_SIGNATURE, EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, KIND, MapError, SERVER_SCOPED_KEY, SignatureRefused, addAbsent, addBuild, addField, addFunction, buildMismatch, checkMap, emit, emptyMap, importPublished, isGlobalKind,
-  keepPublished, parse, parseFeed, parseHeld, parseKeys, parseRowList, parseSignedFeedRows, readPublished, replaceBuild, unionKeys,
+  keepPublished, parse, parseFeed, parseHeld, parseKeys, parseRowList, parseSignedFeedRows, readPublished, replaceBuild, unionKeys, wholeSize,
 } from './version-map.mjs';
 import { ParseError } from './layout-diff.mjs';
 import { REFLECTED_SIZE_KEYS, registerSized } from './field-rows.mjs';
@@ -569,7 +569,9 @@ export function serverMode(headerText, input, { base = null, clientFeed = null }
     if (registerSized(k.key, k.size)) { out.notes.push(`${k.key}: the PDB size is the register's; no row`); continue; }
     const member = k.key.includes('::');
     if (member && !Number.isInteger(k.offset)) { out.problems.push(`${k.key}: the layout entry is OK without an offset`); continue; }
-    const row = { key: k.key, cl, offset: member ? k.offset : 0, size: k.size, mask: member ? (k.boolMask ?? 0) : 0 };
+    const row = { key: k.key, cl, offset: member ? k.offset : 0, size: member ? k.size : wholeSize(k), mask: member ? (k.boolMask ?? 0) : 0 };
+    // A params struct's row already published at its padded size stands.
+    if (row.size !== k.size && map.fields.some((f) => f.key === row.key && f.cl === cl && f.offset === 0 && f.mask === 0 && f.size === k.size)) continue;
     if (attempt(() => addField(map, row))) out.added.fields++;
   }
   for (const r of [...(input.scan ?? [])].filter((x) => typeof x?.key === 'string').sort((x, y) => cmp(x.key, y.key))) {
