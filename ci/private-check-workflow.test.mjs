@@ -56,7 +56,7 @@ test('the token is named in one step of one job, and by no other workflow but th
   for (const line of gits) assert.ok(!/TOKEN|basic|@/.test(line), line);
   assert.ok(!/submodule/.test(s));
   const naming = readdirSync(wfDir).filter((f) => read(join(wfDir, f)).includes(TOKEN)).sort();
-  assert.deepEqual(naming, ['sr-pinned-launch.yml', 'sr-private-check.yml', 'sr-private-read-proof.yml']);
+  assert.deepEqual(naming, ['sr-private-check.yml', 'sr-private-read-proof.yml']);
 });
 
 test('secrets: the scanner job has none, the Steam login reaches the install only', () => {
@@ -262,7 +262,7 @@ test('every job given the Steam login is in the group sr-client-rig with queue: 
       else assert.ok(!/group: sr-client-rig\n/.test(j), `${name} holds the Steam group without the login`);
     }
   }
-  assert.deepEqual(steam.sort(), ['sr-client-check.yml check', 'sr-client-rig.yml rig', 'sr-data-extract.yml extract', 'sr-layout-scan.yml scan', 'sr-pinned-launch.yml launch', 'sr-private-check.yml scan', 'sr-symbol-lookup.yml lookup']);
+  assert.deepEqual(steam.sort(), ['sr-client-check.yml check', 'sr-client-rig.yml rig', 'sr-data-extract.yml extract', 'sr-layout-scan.yml scan', 'sr-private-check.yml scan', 'sr-symbol-lookup.yml lookup']);
 });
 
 test('the final cleanup names nothing it cannot remove', windows, (t) => {
