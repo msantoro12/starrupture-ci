@@ -34,7 +34,7 @@ test('dispatched by hand only, from main only, with fixed choices', () => {
   const on = code.slice(code.indexOf('\non:\n') + 5, code.indexOf('\npermissions: {}'));
   assert.deepEqual([...on.matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]), ['workflow_dispatch']);
   assert.deepEqual([...on.matchAll(/^ {6}(\w+):/gm)].map((m) => m[1]), ['plugin', 'ref', 'branch']);
-  assert.deepEqual([...on.matchAll(/^ {10}- (\S+)/gm)].map((m) => m[1]), ['StarRupture-Plugin-BestBuilder', 'sr-perftuner', 'public', 'public_test_branch']);
+  assert.deepEqual([...on.matchAll(/^ {10}- (\S+)/gm)].map((m) => m[1]), ['sr-perftuner', 'public', 'public_test_branch']);
   assert.equal(more.length, 0, 'two jobs');
   for (const j of [scanner, scan]) {
     assert.match(j, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
@@ -132,18 +132,18 @@ const workspace = (t, files) => {
   return dir;
 };
 
-test('the input check takes the two plugins and plain branch names only', { skip: !shell }, (t) => {
+test('the input check takes the private plugin and plain branch names only', { skip: !shell }, (t) => {
   const dir = workspace(t, {});
   const check = (PLUGIN, REF, BRANCH = 'public') => run(dir, script('Check the inputs'), { PLUGIN, REF, BRANCH, GITHUB_OUTPUT: join(dir, 'out.txt') }).status;
-  assert.equal(check('StarRupture-Plugin-BestBuilder', 'feat/build-anywhere'), 0);
+  assert.equal(check('sr-perftuner', 'feat/some-branch'), 0);
   assert.equal(check('sr-perftuner', 'gss/plugin-work', 'public_test_branch'), 0);
   assert.notEqual(check('sr-other', 'main'), 0);
-  assert.notEqual(check('sr-bestbuilder', 'main'), 0);
+  assert.notEqual(check('StarRupture-Plugin-BestBuilder', 'main'), 0);
   assert.notEqual(check('StarRupture-Plugin-GoToItem', 'main'), 0);
-  assert.notEqual(check('starrupture-plugin-bestbuilder', 'main'), 0);
-  assert.notEqual(check('StarRupture-Plugin-BestBuilder', 'a b'), 0);
-  assert.notEqual(check('StarRupture-Plugin-BestBuilder', 'main\n'), 0);
-  assert.notEqual(check('StarRupture-Plugin-BestBuilder', 'main', 'beta'), 0);
+  assert.notEqual(check('SR-PerfTuner', 'main'), 0);
+  assert.notEqual(check('sr-perftuner', 'a b'), 0);
+  assert.notEqual(check('sr-perftuner', 'main\n'), 0);
+  assert.notEqual(check('sr-perftuner', 'main', 'beta'), 0);
 });
 
 // Names a log must never show: a file, identifiers, a path, a pattern, its bytes, a game call, a commit subject.
@@ -223,7 +223,7 @@ test('the scan is green for PASS, NONE and GAME-CALL only, and prints the verdic
     'scanner/stub.ps1': "Write-Error 'SecretClass own log'\nGet-Content $env:STUB_JSON -Raw\nexit [int]$env:STUB_EXIT\n",
   });
   const text = script('Scan the plugin').replace('scanner\\sr-aobscan-client.exe', 'scanner\\stub.ps1');
-  const scanned = (body, exit = 0, repo = 'StarRupture-ModLoader/StarRupture-Plugin-BestBuilder') => {
+  const scanned = (body, exit = 0, repo = 'StarRupture-ModLoader/sr-perftuner') => {
     writeFileSync(join(dir, 'result.json'), body);
     return run(dir, text, { INSTALL_DIR: join(dir, 'install'), REPO: repo, STUB_JSON: join(dir, 'result.json'), STUB_EXIT: String(exit) });
   };

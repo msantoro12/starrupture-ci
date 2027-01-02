@@ -1839,7 +1839,7 @@ test('B1 plan: another author\'s plugin without a usable Pin is not fetched at a
 
 const BB_REPO = 'StarRupture-ModLoader/StarRupture-Plugin-BestBuilder';
 
-test('plan: the private plugins listed in plugin-owners.json (StarRupture-Plugin-BestBuilder as BestBuilder, sr-perftuner as PerfTuner) are unpinned and never hosted', { skip: !powershell }, () => {
+test('plan: our own plugins listed in plugin-owners.json (StarRupture-Plugin-BestBuilder as BestBuilder, sr-perftuner as PerfTuner) are unpinned and never hosted', { skip: !powershell }, () => {
   const p = planRun({ plugins: `${BB_REPO}@feat/build-anywhere` });
   assert.equal(p.r.status, 0, p.text);
   const b = planEntry(p, 'BestBuilder');
@@ -2024,11 +2024,11 @@ test('N2 alert: a hold that staged no candidate is not "ready"', { skip: !bash }
 
 // ------------------------------------------------------------ the bases are the released line
 
-const DEFAULT_PLUGINS = ['BetterCheats', 'BetterDrone', 'WAILA', 'Codex', 'Compass', 'ProductionViewer', 'RuptureTimer', 'WaveOptimiser', 'CameraControls']
+const DEFAULT_PLUGINS = ['BetterCheats', 'BetterDrone', 'WAILA', 'Codex', 'Compass', 'ProductionViewer', 'RuptureTimer', 'WaveOptimiser', 'CameraControls', 'BestBuilder']
   .map((n) => `StarRupture-ModLoader/StarRupture-Plugin-${n}@main`).join(' ') + ' LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release';
 const defaultOf = (section, input) => section.match(new RegExp(`\\n {6}${input}:\\n(?: {8}description: [^\\n]*\\n)? {8}type: string\\n {8}default: '([^']*)'\\n`))?.[1];
 
-test('bases: both triggers default to AlienX main for the loader, both SDKs and the nine plugins; only the scanner overlay is the fork\'s', () => {
+test('bases: both triggers default to AlienX main for the loader, both SDKs and the ten plugins; only the scanner overlay is the fork\'s', () => {
   for (const [name, section] of [['workflow_call', call], ['workflow_dispatch', dispatch]]) {
     assert.equal(defaultOf(section, 'loader_repo'), 'StarRupture-ModLoader/StarRupture-ModLoader', name);
     assert.equal(defaultOf(section, 'loader_ref'), 'main', name);
@@ -2060,12 +2060,13 @@ test('bases: no workflow, script or doc reads a default base from the stale gss 
     .replace(/^ {2}# ---- Key sources:[\s\S]*?(?=^ {2}# ---- Job A:)/m, '')
     .replace(/^## Key sources\n[\s\S]*?(?=^## |(?![\s\S]))/m, '');
   for (const [name, text] of Object.entries(texts)) assert.ok(!/gss\/(loader|plugin|sdk)-work/.test(withoutKeySources(text)), `${name} still names a gss work branch`);
-  // The nine default plugins are AlienX's, every one a branch ref, so plugin-plan resolves each to a commit before any plugin code runs.
+  // The ten default plugins of StarRupture-ModLoader are branch refs, so plugin-plan resolves each to a commit before any plugin code runs.
   const entries = defaultOf(call, 'plugins').split(' ');
-  assert.equal(entries.length, 11);
-  assert.deepEqual(entries.slice(9), ['LetMeInside/StarRupture-Plugin-MiniMap@latest-release', 'LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release']);
-  assert.ok(!/StarRupture-Plugin-BestBuilder|sr-perftuner/.test(defaultOf(call, 'plugins')), 'the private plugins stay out of the defaults');
-  assert.equal(entries.filter((e) => /^StarRupture-ModLoader\/StarRupture-Plugin-[A-Za-z]+@main$/.test(e)).length, 9);
+  assert.equal(entries.length, 12);
+  assert.equal(entries[9], 'StarRupture-ModLoader/StarRupture-Plugin-BestBuilder@main');
+  assert.deepEqual(entries.slice(10), ['LetMeInside/StarRupture-Plugin-MiniMap@latest-release', 'LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release']);
+  assert.ok(!/sr-perftuner/.test(defaultOf(call, 'plugins')), 'the private plugin stays out of the defaults');
+  assert.equal(entries.filter((e) => /^StarRupture-ModLoader\/StarRupture-Plugin-[A-Za-z]+@main$/.test(e)).length, 10);
 });
 
 test('bases: the scanner repository is on the same allowlist as the loader, and the scanner is the only thing taken from it', () => {
