@@ -608,6 +608,33 @@ test('identity: checkIdentity gives the reasons for a candidate and the seq a su
   assert.match(checkIdentity({ ...args, historyLoaded: { ok: false, error: 'cannot read h' }, candidate: changed, supersede: sup }).reasons.join(), /cannot read h/);
 });
 
+test('identity: a held CL with no supersede names the rows waiting to be published', () => {
+  const published = vmap({ builds: [bld(130000)], functions: [frow('A', 130000), frow('Gone', 130000)] });
+  const args = { repo: 'ModLoaderServer', cl: '130000', buildid: '13000000', publishedMap: published };
+  const more = (...names) => vmap({ builds: [bld(130000)], functions: [frow('A', 130000), frow('Gone', 130000), ...names.map((n) => frow(n, 130000))] });
+  const waiting = (r) => r.reasons.filter((x) => x.startsWith('rows waiting'));
+  const added = checkIdentity({ ...args, candidate: more('B', 'C') });
+  assert.equal(added.reasons.length, 2);
+  assert.match(added.reasons[0], /^the published version object map already holds CL-130000 \(build 13000000\)$/);
+  assert.match(added.reasons[1], /^rows waiting to be published for CL-130000: added 2: function B \(fp [^)]+\), function C \(fp [^)]+\)\. Publishing them needs a publish that names the live seq it replaces \(the supersede input\)$/);
+  assert.equal(added.nothingToWrite, false);
+  const edited = checkIdentity({ ...args, candidate: vmap({ builds: [bld(130000)], functions: [frow('A', 130000, 0x6600)] }) });
+  assert.match(waiting(edited)[0], /: changed 1: function A \([^)]+\); dropped 1: function Gone \([^)]+\)\./);
+  assert.doesNotMatch(waiting(edited)[0], /added/);
+  const many = waiting(checkIdentity({ ...args, candidate: more(...Array.from({ length: 13 }, (_, i) => `N${String(i).padStart(2, '0')}`)) }))[0];
+  assert.match(many, /added 13: .*function N09 \([^)]+\) and 3 more\./);
+  assert.doesNotMatch(many, /N10|\n/);
+  // nothing waiting, a supersede given (good or stale), or a file that cannot be read: no such line
+  const same = checkIdentity({ ...args, candidate: more() });
+  assert.deepEqual([waiting(same), same.nothingToWrite], [[], true]);
+  const history = hist(rel('130000', 'ModLoaderServer', 1761900001));
+  for (const liveSeq of ['1761900001', '1761900009']) {
+    assert.deepEqual(waiting(checkIdentity({ ...args, candidate: more('B'), historyLoaded: history, supersede: { seq: '1761900001', liveSeq } })), []);
+  }
+  assert.deepEqual(waiting(checkIdentity({ ...args, candidate: { error: 'bad' } })), []);
+  assert.deepEqual(waiting(checkIdentity({ ...args, publishedMap: { error: 'bad' }, candidate: more('B') })), []);
+});
+
 // What the chain does for one trigger of a CL on a state of what is released and what is served: decide (before
 // the build, with the maps the release must not already be in) and the identity check of the candidate feed (after
 // it). Nothing here has a time: the history entries carry one and no check reads it.
@@ -910,6 +937,7 @@ test('cli identity: a second release of a CL names the live seq and still has to
   const plain = runIdentity(s, [...base2, '--feed', changed]);
   assert.equal(plain.status, 3);
   assert.match(plain.report.reasons.join(' | '), /already holds CL-130001/);
+  assert.match(plain.stderr, /^rows waiting to be published for CL-130001: changed 1: field .*supersede input/m);
   // rejected: an input that names a seq that is not the live one
   const stale = runIdentity(s, [...base2, '--feed', changed, '--supersede', '1761800000']);
   assert.equal(stale.status, 3);
