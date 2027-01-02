@@ -191,9 +191,9 @@ A plugin is one entry in the `plugins` input of `sr-client-check.yml` (the `work
 | `@ref` | the plugin built from source at a ref | `owner/StarRupture-Plugin-Name@ref`, space-separated | owner `msantoro12` for any `StarRupture-Plugin-*` repository; `StarRupture-ModLoader` or `AlienXAXS` only for the repositories `ci/plugin-owners.json` lists for each; `ref` is a branch, a tag or a full 40-character commit (resolved to its commit before any plugin code runs) |
 | `@latest-release` | the repository's latest GitHub release, as players get it | `owner/StarRupture-Plugin-Name@latest-release` | owner `msantoro12`, `StarRupture-ModLoader`, `AlienXAXS` (each as above) or `LetMeInside` |
 
-Best Builder (`StarRupture-ModLoader/StarRupture-Plugin-BestBuilder`) and Perf Tuner (`StarRupture-ModLoader/sr-perftuner`) are private. Their entries are in `ci/plugin-owners.json`, but they are not in the defaults, and `sr-client-check.yml`, `sr-watch.yml` and `sr-layout-refresh.yml` get no secret that reads a private repository: naming one with `@<branch>` there fails the plan before anything is fetched. `sr-private-check.yml` is the one workflow that checks them (see "Checking a private plugin").
+Perf Tuner (`StarRupture-ModLoader/sr-perftuner`) is private. Its entry is in `ci/plugin-owners.json`, but it is not in the defaults, and `sr-client-check.yml`, `sr-watch.yml` and `sr-layout-refresh.yml` get no secret that reads a private repository: naming it with `@<branch>` there fails the plan before anything is fetched. `sr-private-check.yml` is the one workflow that checks it (see "Checking a private plugin").
 
-Once Best Builder is public, add `StarRupture-ModLoader/StarRupture-Plugin-BestBuilder@main` to both `plugins` defaults in `sr-client-check.yml`, remove it from the `plugin` options and the `Check the inputs` pattern of `sr-private-check.yml`, and to run its release in the rig add its entry to `ci/plugin-names.json`.
+When a private plugin becomes public, add `owner/repository@main` to both `plugins` defaults in `sr-client-check.yml`, remove it from the `plugin` options and the `Check the inputs` pattern of `sr-private-check.yml`, and to run its release in the rig add its entry to `ci/plugin-names.json`.
 
 A plugin in `plugins` is built on a Windows runner: the repository root has exactly one `.sln`, `Client Release|x64` builds, and exactly one DLL lands in `build\Client Release\Plugins`. The build gets `GameSDKRoot` and `PluginSDKInclude` (the Game SDK at `game_sdk_repo` / `game_sdk_ref`, default StarRupture-ModLoader `main`; the Plugin SDK at `plugin_sdk_repo` / `plugin_sdk_ref`, default StarRupture-ModLoader `main`, the released line), the loader's own `plugin_interface.h`, and `ModLoaderBuildTag` from a `version` file at the repository root (`dev` without one). A plugin that does not build fails only itself (`BUILD-FAILED`).
 
@@ -205,10 +205,10 @@ A scanned plugin's code runs on the runner that held the Steam login, so the sam
 
 ### Checking a private plugin
 
-`sr-private-check.yml` builds one of the two private plugins from a branch and runs `sr-aobscan --plugin` on it against the game client of a Steam branch:
+`sr-private-check.yml` builds the private plugin from a branch and runs `sr-aobscan --plugin` on it against the game client of a Steam branch:
 
 ```
-gh workflow run sr-private-check.yml --ref main -f plugin=StarRupture-Plugin-BestBuilder -f ref=<branch> -f branch=public
+gh workflow run sr-private-check.yml --ref main -f plugin=sr-perftuner -f ref=<branch> -f branch=public
 ```
 
 It can be started at any time: its scan job waits its turn for the CI Steam account in the group `sr-client-rig`.

@@ -5,7 +5,7 @@ run-name: SR private check ${{ inputs.plugin }} on ${{ inputs.branch }}
 # Builds one private plugin of StarRupture-ModLoader from a branch and runs sr-aobscan --plugin
 # on it against the game client of a Steam branch. Run it by hand from main:
 #
-#   gh workflow run sr-private-check.yml --ref main -f plugin=StarRupture-Plugin-BestBuilder -f ref=<branch> -f branch=public
+#   gh workflow run sr-private-check.yml --ref main -f plugin=sr-perftuner -f ref=<branch> -f branch=public
 #
 # The result is the log: pass or fail, error codes with their counts, the scan's verdict and its
 # counts, and exit codes. Green is PASS, NONE or GAME-CALL. This repository is public, so nothing
@@ -33,7 +33,6 @@ on:
         description: 'Private plugin'
         type: choice
         options:
-          - StarRupture-Plugin-BestBuilder
           - sr-perftuner
         required: true
       ref:
@@ -138,7 +137,7 @@ jobs:
           REF: ${{ inputs.ref }}
           BRANCH: ${{ inputs.branch }}
         run: |
-          if ($env:PLUGIN -cnotmatch '^(StarRupture-Plugin-BestBuilder|sr-perftuner)\z') { throw 'plugin is not one of the private plugins' }
+          if ($env:PLUGIN -cnotmatch '^sr-perftuner\z') { throw 'plugin is not a private plugin this check takes' }
           if ($env:REF -cnotmatch '^[A-Za-z0-9._/-]+\z') { throw 'ref is not a branch name' }
           if ($env:BRANCH -cnotmatch '^(public|public_test_branch)\z') { throw 'branch is not a Steam branch' }
           "repo=StarRupture-ModLoader/$($env:PLUGIN)" >> $env:GITHUB_OUTPUT

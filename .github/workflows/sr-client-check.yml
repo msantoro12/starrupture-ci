@@ -19,7 +19,7 @@ name: SR client check
 # The result is a JSON artifact and a comment on the game-update PR.
 #
 # Bases: the released line, which is what players run and what reads the feed.
-# The loader, the Plugin SDK, the Game SDK and the nine plugins are AlienX's
+# The loader, the Plugin SDK, the Game SDK and the ten plugins are AlienX's
 # `main` (inputs loader_repo/loader_ref, plugin_sdk_*, game_sdk_*, plugins). The
 # scanner is the loader ref's own tools/AobScan; a scanner_ref (blank by default)
 # lays scanner_repo@scanner_ref's copy over it, for a replay or an older loader.
@@ -95,7 +95,7 @@ on:
         default: ''
       plugins:
         type: string
-        default: 'StarRupture-ModLoader/StarRupture-Plugin-BetterCheats@main StarRupture-ModLoader/StarRupture-Plugin-BetterDrone@main StarRupture-ModLoader/StarRupture-Plugin-WAILA@main StarRupture-ModLoader/StarRupture-Plugin-Codex@main StarRupture-ModLoader/StarRupture-Plugin-Compass@main StarRupture-ModLoader/StarRupture-Plugin-ProductionViewer@main StarRupture-ModLoader/StarRupture-Plugin-RuptureTimer@main StarRupture-ModLoader/StarRupture-Plugin-WaveOptimiser@main StarRupture-ModLoader/StarRupture-Plugin-CameraControls@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
+        default: 'StarRupture-ModLoader/StarRupture-Plugin-BetterCheats@main StarRupture-ModLoader/StarRupture-Plugin-BetterDrone@main StarRupture-ModLoader/StarRupture-Plugin-WAILA@main StarRupture-ModLoader/StarRupture-Plugin-Codex@main StarRupture-ModLoader/StarRupture-Plugin-Compass@main StarRupture-ModLoader/StarRupture-Plugin-ProductionViewer@main StarRupture-ModLoader/StarRupture-Plugin-RuptureTimer@main StarRupture-ModLoader/StarRupture-Plugin-WaveOptimiser@main StarRupture-ModLoader/StarRupture-Plugin-CameraControls@main StarRupture-ModLoader/StarRupture-Plugin-BestBuilder@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
       plugin_sdk_repo:
         type: string
         default: 'StarRupture-ModLoader/StarRupture-Plugin-SDK'
@@ -238,7 +238,7 @@ on:
       plugins:
         description: 'Plugins whose patterns are checked too: owner/repo@ref, space-separated'
         type: string
-        default: 'StarRupture-ModLoader/StarRupture-Plugin-BetterCheats@main StarRupture-ModLoader/StarRupture-Plugin-BetterDrone@main StarRupture-ModLoader/StarRupture-Plugin-WAILA@main StarRupture-ModLoader/StarRupture-Plugin-Codex@main StarRupture-ModLoader/StarRupture-Plugin-Compass@main StarRupture-ModLoader/StarRupture-Plugin-ProductionViewer@main StarRupture-ModLoader/StarRupture-Plugin-RuptureTimer@main StarRupture-ModLoader/StarRupture-Plugin-WaveOptimiser@main StarRupture-ModLoader/StarRupture-Plugin-CameraControls@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
+        default: 'StarRupture-ModLoader/StarRupture-Plugin-BetterCheats@main StarRupture-ModLoader/StarRupture-Plugin-BetterDrone@main StarRupture-ModLoader/StarRupture-Plugin-WAILA@main StarRupture-ModLoader/StarRupture-Plugin-Codex@main StarRupture-ModLoader/StarRupture-Plugin-Compass@main StarRupture-ModLoader/StarRupture-Plugin-ProductionViewer@main StarRupture-ModLoader/StarRupture-Plugin-RuptureTimer@main StarRupture-ModLoader/StarRupture-Plugin-WaveOptimiser@main StarRupture-ModLoader/StarRupture-Plugin-CameraControls@main StarRupture-ModLoader/StarRupture-Plugin-BestBuilder@main LetMeInside/StarRupture-Plugin-MiniMap@latest-release LetMeInside/StarRupture-Plugin-PersistentIdFix@latest-release'
       plugin_sdk_repo:
         description: 'Plugin SDK repository the plugins build against (msantoro12 or StarRupture-ModLoader)'
         type: string
