@@ -76,6 +76,7 @@ jobs:
             $pick = @($all | Where-Object { $_ -match 'test' })
             if ($pick.Count -ne 1) { throw 'branch' }
             Write-Host "::add-mask::$($pick[0])"
+            $global:LASTEXITCODE = 0
             & .\ci\client-rig-launch.ps1 -Phase Install -Branch $pick[0] *> (Join-Path $env:RUNNER_TEMP 'pinned-install.log')
             if ($LASTEXITCODE -ne 0) { throw 'install' }
           } catch { Write-Host '::error::the install step failed (details are not printed)'; exit 1 }
@@ -187,6 +188,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           try {
+            $global:LASTEXITCODE = 0
             & .\ci\client-rig-launch.ps1 -Phase Launch -InstallDir $env:INSTALL_DIR -OutDir pinned-out *> (Join-Path $env:RUNNER_TEMP 'pinned-launch.log')
             if ($LASTEXITCODE -ne 0) { throw 'launch' }
           } catch { Write-Host '::error::the launch step failed (details are not printed)'; exit 1 }
