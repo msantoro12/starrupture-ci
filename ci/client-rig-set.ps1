@@ -22,7 +22,7 @@
 #                                            Game version OK for one of these CLs, the rig expects a boot, not a decline
 #   -RemovePlugins "Codex"                   dropped from the install but still expected
 # Names are the loader, or a plugin by repo name, log name or asset name, in any case.
-# A name in -Expect that is not one of the eleven is an extra plugin to expect.
+# A name in -Expect that is not one of the twelve is an extra plugin to expect.
 #
 # -CandidateDir is a downloaded build artifact laid over the release set. Two layouts:
 #   the game folder's   dwmapi.dll, ModLoader/..., ModLoader/Plugins/*.dll
@@ -71,10 +71,10 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $PlanPath) { $PlanPath = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }) 'rig-plan.json' }
 
-# The eleven plugins, read from plugin-names.json (also read by the client check's map step). Name is the repo's short name (and the key of the inputs), LogName the
+# The twelve plugins, read from plugin-names.json (also read by the client check's map step). Name is the repo's short name (and the key of the inputs), LogName the
 # name in the loader's "Plugin info" line, Asset the release asset's prefix: <Asset>-Client.dll
 # is installed as <Asset>.dll. Owner, when present, is the GitHub owner of that plugin's repo
-# (MiniMap and PersistentIdFix are their author's, LetMeInside; the other nine take -Owner). StripV: the plugin logs its
+# (MiniMap and PersistentIdFix are their author's, LetMeInside; the other ten take -Owner). StripV: the plugin logs its
 # version without the release tag's leading v (MiniMap prints 1.2.0 for v1.2.0, PersistentIdFix 1.3.1 for v1.3.1), so that is what
 # the log must show. LoggedVersion, when present, is the exact version that plugin's DLL logs where that differs
 # from its tag; the rig then expects that string, and LoggedVersionNote says why.
@@ -218,7 +218,7 @@ function Resolve-Plan {
     $tagMap = @{}
     foreach ($k in $tagIn.Keys) {
         $c = Find-Entry $k
-        if (-not $c) { throw "tags names '$k', which is not the loader or one of the eleven plugins" }
+        if (-not $c) { throw "tags names '$k', which is not the loader or one of the twelve plugins" }
         $tagMap[$c] = $tagIn[$k]
     }
     $expIn = Read-Pairs $Expect 'expect'
@@ -241,7 +241,7 @@ function Resolve-Plan {
     $removed = @{}
     foreach ($n in (Read-Names $RemovePlugins)) {
         $c = Find-Entry $n
-        if (-not $c -or $c -eq 'Loader') { throw "remove_plugins names '$n', which is not one of the eleven plugins" }
+        if (-not $c -or $c -eq 'Loader') { throw "remove_plugins names '$n', which is not one of the twelve plugins" }
         $removed[$c] = $true
     }
 

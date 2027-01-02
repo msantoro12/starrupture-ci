@@ -9,7 +9,7 @@ verdict.ps1	LogLoad: Took [\d.]+ seconds to LoadMap\(/Game/Chimera/Maps/ChimeraM
 verdict.ps1	Compatibility report written	loader
 verdict.ps1	switched off|Plugin loading is off	loader
 verdict.ps1	Layout changed on this build \(.*\): no loader feature reads them	loader
-verdict.ps1	\[Map\] (\S+): feature "(.+?)" is off	loader
+verdict.ps1	\[Map\] (.+?): feature "(.+?)" is off	loader
 verdict.ps1	\[Map\] 	loader
 verdict.ps1	: feature "	loader
 verdict.ps1	" is off: (.*?) \([^()]*\)\s*$	loader
@@ -23,7 +23,7 @@ verdict.ps1	Plugin '([^']+)' is not loaded: 	loader
 verdict.ps1	Plugin '([^']+)' was NOT loaded: 	loader
 verdict.ps1	Plugin '([^']+)' was built for a .+ build but this is a .+ build -- refusing to load	loader
 verdict.ps1	\[HookScan\] '([^']+)' will NOT be loaded	loader
-verdict.ps1	Plugin initialization failed: (\S+)	loader
+verdict.ps1	Plugin initialization failed: (.+?)\s*$	loader
 verdict.ps1	Plugin DLL '(.+?)' CRASHED during	loader
 verdict.ps1	Plugin DLL crashed while loading -- skipping: (.+)$	loader
 verdict.ps1	Plugin interface version \d+ is newer than this loader supports \(up to \d+\): (.+)$	loader
@@ -81,7 +81,7 @@ verdict.ps1	Successfully loaded plugin DLL: $esc 	loader
 verdict.ps1	: feature "(.+?)" is off	loader
 verdict.ps1	Plugin initialized: $esc$	loader
 verdict.ps1	Plugin info - Name: ([^,]+),	loader
-verdict.ps1	Successfully loaded plugin DLL: (\S+) 	loader
+verdict.ps1	Successfully loaded plugin DLL: (.+?) v\S+(?: \(|\s*$)	loader
 verdict.ps1	InitAllLoadedPlugins: (\d+) initialized, (\d+) failed	loader
 verdict.ps1	Plugin startup phase complete	loader
 verdict.ps1	\[init\] Boot sequence finished in	loader

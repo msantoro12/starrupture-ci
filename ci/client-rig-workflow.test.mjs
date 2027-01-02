@@ -419,30 +419,30 @@ const PID_TAG = 'v1.3.1';
 const PID_HEX = 'f916120794660282f275a512aaea3f030998ddf7f8d4234d67482f6a3ced0126';
 const THIRD_PARTY = ['MiniMap', 'PersistentIdFix'];
 
-test('rig set: eleven plugins, MiniMap and PersistentIdFix from their author with the version form they log, pinned to a reviewed release', () => {
-  assert.equal(names.length, 11);
-  assert.deepEqual(names.map((p) => p.Name).sort(), ['BetterCheats', 'BetterDrone', 'CameraControls', 'Codex', 'Compass', 'MiniMap', 'PersistentIdFix', 'ProductionViewer', 'RuptureTimer', 'WAILA', 'WaveOptimiser']);
+test('rig set: twelve plugins, MiniMap and PersistentIdFix from their author with the version form they log, pinned to a reviewed release', () => {
+  assert.equal(names.length, 12);
+  assert.deepEqual(names.map((p) => p.Name).sort(), ['BestBuilder', 'BetterCheats', 'BetterDrone', 'CameraControls', 'Codex', 'Compass', 'MiniMap', 'PersistentIdFix', 'ProductionViewer', 'RuptureTimer', 'WAILA', 'WaveOptimiser']);
   const m = names.find((p) => p.Name === 'MiniMap');
   assert.deepEqual(m, { Name: 'MiniMap', Repo: 'StarRupture-Plugin-MiniMap', LogName: 'MiniMap', Asset: 'MiniMap', Owner: 'LetMeInside', StripV: true, UiOffInitFailure: 'MiniMap: atlas texture interface initialization failed', Pin: { Tag: PIN_TAG, Digest: `sha256:${PIN_HEX}` } });
   const pid = names.find((p) => p.Name === 'PersistentIdFix');
   assert.deepEqual(pid, { Name: 'PersistentIdFix', Repo: 'StarRupture-Plugin-PersistentIdFix', LogName: 'PersistentIdFix', Asset: 'PersistentIdFix', Owner: 'LetMeInside', StripV: true, UiOffInitFailure: 'PersistentIdFix: failed to initialize statistics UI', Pin: { Tag: PID_TAG, Digest: `sha256:${PID_HEX}`, Facts: { Digest: `sha256:${PID_HEX}`, InterfaceVersion: 75, GameBuild: 'CL-127004 (none declared)', Migrated: false, ObservedIn: 'scan of this digest in client check runs 44538450666 (CL-130045) and 44113512685 (CL-129402)' } } });
-  // The other nine keep the rig's owner and Latest: no owner, no pin.
+  // The other ten keep the rig's owner and Latest: no owner, no pin.
   for (const p of names.filter((x) => !THIRD_PARTY.includes(x.Name))) {
     assert.ok(!('Owner' in p) && !('StripV' in p) && !('LoggedVersion' in p) && !('Pin' in p) && !('UiOffInitFailure' in p), `${p.Name}: unchanged`);
   }
   // Every plugin whose owner is neither the rig's nor the loader's author has a pin.
   for (const p of names.filter((x) => x.Owner && !['msantoro12', 'StarRupture-ModLoader'].includes(x.Owner))) assert.ok(p.Pin?.Tag && /^sha256:[0-9a-f]{64}$/.test(p.Pin.Digest), `${p.Name} is pinned`);
-  assert.match(setup, /the eleven plugins/);
+  assert.match(setup, /the twelve plugins/);
   assert.ok(!/one of the nine/.test(setup), 'the script no longer counts nine');
 });
 
-test('rig set: docs say eleven and name the MiniMap and PersistentIdFix source repos', () => {
+test('rig set: docs say twelve and name the MiniMap and PersistentIdFix source repos', () => {
   const readme = read('.github', 'sr-pipeline', 'README.md');
   assert.match(readme, /LetMeInside\/StarRupture-Plugin-MiniMap/);
   assert.match(readme, /LetMeInside\/StarRupture-Plugin-PersistentIdFix/);
-  assert.match(readme, /eleven plugins/);
+  assert.match(readme, /twelve plugins/);
   assert.ok(!/one of the nine/.test(readme), 'no "one of the nine" left');
-  assert.match(readme, /not one of the eleven is an extra plugin/);
+  assert.match(readme, /not one of the twelve is an extra plugin/);
   assert.ok(!/one of the ten/.test(readme), 'no "one of the ten" left');
   assert.match(wf, /MiniMap/, 'the tags input lists MiniMap');
   assert.match(wf, /PersistentIdFix/, 'the tags input lists PersistentIdFix');
@@ -504,11 +504,11 @@ function resolveWithMock(args, { minimapLatest = PIN_TAG, minimapDigest = PIN_HE
 const MINIMAP_LATEST_URL = 'https://api.github.com/repos/LetMeInside/StarRupture-Plugin-MiniMap/releases/latest';
 const MINIMAP_PIN_URL = `https://api.github.com/repos/LetMeInside/StarRupture-Plugin-MiniMap/releases/tags/${PIN_TAG}`;
 
-test('rig set: Resolve gives eleven plugins, MiniMap and PersistentIdFix from LetMeInside at their pinned releases, their DLLs picked, their logged versions without the v', (t) => {
+test('rig set: Resolve gives twelve plugins, MiniMap and PersistentIdFix from LetMeInside at their pinned releases, their DLLs picked, their logged versions without the v', (t) => {
   const out = resolveWithMock('-Branch public');
   if (!out) return t.skip('no PowerShell on this machine');
   assert.equal(out.r.status, 0, out.text);
-  assert.equal(out.plan.plugins.length, 11);
+  assert.equal(out.plan.plugins.length, 12);
   const pid = out.plan.plugins.find((p) => p.name === 'PersistentIdFix');
   assert.equal(pid.tag, PID_TAG);
   assert.equal(pid.expect, '1.3.1', 'the log prints 1.3.1 for the tag v1.3.1');
@@ -589,7 +589,7 @@ test('rig set: a newer MiniMap release is reported for review and never run, and
   // The run is not blocked and the cache key does not move with the unreviewed release.
   const same = resolveWithMock('-Branch public');
   assert.equal(out.plan.cacheKey, same.plan.cacheKey);
-  assert.equal(out.plan.plugins.length, 11);
+  assert.equal(out.plan.plugins.length, 12);
 });
 
 test('rig set: the pinned tag with another digest fails, and says why', (t) => {
@@ -615,17 +615,19 @@ test('rig set: a plugin of another author without a reviewed pin, or with a malf
     assert.notEqual(bad.r.status, 0, digest);
     assert.match(bad.text, /the Pin digest '.*' is not sha256:<64 lower-case hex digits>/, digest);
   }
-  // The nine of the rig owner and AlienX need no pin (they resolve Latest, as before).
+  // The ten of the rig owner and AlienX need no pin (they resolve Latest, as before).
   assert.equal(resolveWithMock('-Branch public').r.status, 0);
 });
 
 test('rig set: the organisation is trusted for the repositories listed in ci/plugin-owners.json only (StarRupture-Plugin-BestBuilder among them), never for its others', (t) => {
   const entry = (Repo) => ({ Name: 'BestBuilder', Repo, LogName: 'Best Builder', Asset: 'BestBuilder', Owner: 'StarRupture-ModLoader' });
-  const ok = resolveWithMock('-Branch public', { plugins: [...names, entry('StarRupture-Plugin-BestBuilder')] });
+  const ok = resolveWithMock('-Branch public', { plugins: names.map((p) => (p.Name === 'BestBuilder' ? entry(p.Repo) : p)) });
   if (!ok) return t.skip('no PowerShell on this machine');
   assert.equal(ok.r.status, 0, ok.text);
   const bb = ok.plan.plugins.find((p) => p.name === 'BestBuilder');
   assert.equal(bb.tag, 'v1.0.0', 'run at its latest release, no Pin');
+  assert.equal(bb.logName, 'Best Builder', 'the name with a space the loader logs');
+  assert.equal(bb.dll, 'BestBuilder.dll');
   assert.ok(ok.uris.includes('https://api.github.com/repos/StarRupture-ModLoader/StarRupture-Plugin-BestBuilder/releases/latest'), ok.uris.join(' '));
   for (const repo of ['website', 'sr-bestbuilder', 'StarRupture-Plugin-GoToItem']) {
     const bad = resolveWithMock('-Branch public', { plugins: [...names, { ...entry(repo), Name: 'Other', Asset: 'Other' }] });
