@@ -104,3 +104,16 @@ test('only the Server Release leg compiles in the server version map URL, from t
   assert.ok(action.includes('if ($env:VMAP_SERVER_FEED_URL)'), 'only when set');
   assert.ok(!/VmapServerFeedUrl/.test(wf), 'the workflow itself never passes it to the client leg');
 });
+
+test('interface check: the header job hands the loader range to the plugin jobs, which check the DLLs they built', () => {
+  const i = job('interface');
+  assert.match(i, /outputs:\n\s+min: \$\{\{ steps\.levels\.outputs\.min \}\}\n\s+max: \$\{\{ steps\.levels\.outputs\.max \}\}\n/);
+  assert.match(i, /id: levels\n\s+run: node ci-actions\/ci\/interface-check\.mjs headers plugin-sdk\/include\/plugin_interface\.h loader\//);
+  const p = job('plugin');
+  assert.match(p, /needs: interface\n\s+if: \$\{\{ !cancelled\(\) \}\}\n/);
+  const step = p.slice(p.indexOf('- name: Check the interface level the plugin declares'));
+  assert.ok(p.indexOf('- name: Check the interface level the plugin declares') > p.indexOf('- name: Upload server build'), 'after both builds');
+  assert.match(step, /if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(step, /build\/Client Release\/Plugins\/\$\{\{ matrix\.dll \}\}", "build\/Server Release\/Plugins\/\$\{\{ matrix\.dll \}\}/);
+  assert.match(step, /node ci-actions\/ci\/interface-check\.mjs dll "\$env:LOADER_MIN" "\$env:LOADER_MAX" @dlls/);
+});

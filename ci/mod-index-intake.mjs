@@ -166,16 +166,22 @@ function plainString(buf, off) {
   return /^[A-Za-z0-9 ._+-]+$/.test(s) ? s : null;
 }
 
-// Best effort, static: GetPluginInfo is expected to be `lea rax,[rip+disp32]; ret` and to return a PluginInfo table
+// Best effort, static: GetPluginInfo is expected to be `lea rax,[rip+disp32]; ret` (possibly behind one jmp thunk) and to return a PluginInfo table
 // (plugin_interface.h: name, version, author, description pointers; int interfaceVersion at 32; int pluginTarget at 36). Returns { interfaceVersion, pluginTarget, name, version } or
 // null when anything is not exactly as expected. Nothing is executed: the bytes of the stub are only compared.
 export function readDeclaredInterface(buf, pe) {
   const rva = pe.exports.get('GetPluginInfo');
   if (rva == null) return null;
-  const code = pe.rvaToOffset(rva);
+  let at = rva;
+  let code = pe.rvaToOffset(at);
+  // An incrementally linked DLL exports a `jmp rel32` thunk in front of the function.
+  if (code >= 0 && code + 5 <= buf.length && buf[code] === 0xe9) {
+    at += 5 + buf.readInt32LE(code + 1);
+    code = pe.rvaToOffset(at);
+  }
   if (code < 0 || code + 8 > buf.length) return null;
   if (buf[code] !== 0x48 || buf[code + 1] !== 0x8d || buf[code + 2] !== 0x05 || buf[code + 7] !== 0xc3) return null;
-  const table = pe.rvaToOffset(rva + 7 + buf.readInt32LE(code + 3));
+  const table = pe.rvaToOffset(at + 7 + buf.readInt32LE(code + 3));
   if (table < 0 || table + 40 > buf.length) return null;
   const pointerText = (o) => {
     const rel = buf.readBigUInt64LE(o) - pe.imageBase;
