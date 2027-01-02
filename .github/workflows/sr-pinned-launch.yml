@@ -89,6 +89,15 @@ jobs:
         env:
           INSTALL_DIR: ${{ steps.dl.outputs.install_dir }}
         run: |
+          # The launch may need the account id from steamcmd's log, which goes with the login:
+          # keep that one token and nothing else.
+          try {
+            $m = [regex]::Match((Get-Content -Raw -LiteralPath C:\steamcmd\logs\console_log.txt), '\[U:1:(\d+)\]')
+            if ($m.Success) {
+              Write-Host "::add-mask::$($m.Groups[1].Value)"
+              Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'pinned-account.txt') -Value $m.Value -Encoding ascii
+            }
+          } catch { }
           if (-not (Test-Path ./ci/steam-cleanup.ps1)) { exit 0 }
           ./ci/steam-cleanup.ps1 -InstallDir $env:INSTALL_DIR -Phase Login *> (Join-Path $env:RUNNER_TEMP 'pinned-cleanup.log')
           if ($LASTEXITCODE -ne 0) { Write-Host '::error::the login could not be removed'; exit 1 }
@@ -107,7 +116,8 @@ jobs:
             $h = @{ Authorization = "Bearer $env:SR_TOKEN"; Accept = 'application/vnd.github+json' }
             Invoke-WebRequest -Uri "https://api.github.com/repositories/$env:SOURCE_REPO_ID/tarball/$env:SOURCE_SHA" -Headers $h -OutFile $tar -TimeoutSec 300
             New-Item -ItemType Directory -Force pinned-src | Out-Null
-            tar -xzf $tar -C pinned-src --strip-components=1 *> (Join-Path $env:RUNNER_TEMP 'pinned-tar.log')
+            # Windows' own tar: another one earlier on PATH reads C: as a host name.
+            & "$env:SystemRoot\System32\tar.exe" -xzf $tar -C pinned-src --strip-components=1 *> (Join-Path $env:RUNNER_TEMP 'pinned-tar.log')
             if ($LASTEXITCODE -ne 0) { throw 'tar' }
             Remove-Item -LiteralPath $tar -Force
           } catch { Write-Host '::error::the source fetch failed (details are not printed)'; exit 1 }
@@ -188,6 +198,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           try {
+            $account = Join-Path $env:RUNNER_TEMP 'pinned-account.txt'
+            if (Test-Path -LiteralPath $account) {
+              New-Item -ItemType Directory -Force C:\steamcmd\logs | Out-Null
+              Copy-Item -LiteralPath $account -Destination C:\steamcmd\logs\console_log.txt -Force
+            }
             $global:LASTEXITCODE = 0
             & .\ci\client-rig-launch.ps1 -Phase Launch -InstallDir $env:INSTALL_DIR -OutDir pinned-out *> (Join-Path $env:RUNNER_TEMP 'pinned-launch.log')
             if ($LASTEXITCODE -ne 0) { throw 'launch' }
@@ -208,7 +223,8 @@ jobs:
             ./ci/steam-cleanup.ps1 -InstallDir $env:INSTALL_DIR *> (Join-Path $env:RUNNER_TEMP 'pinned-cleanup.log')
             $failed = $LASTEXITCODE -ne 0
           }
-          $paths = @('pinned-src', "$env:RUNNER_TEMP\pinned-src.tar.gz")
+          $paths = @('pinned-src', "$env:RUNNER_TEMP\pinned-src.tar.gz",
+            "$env:RUNNER_TEMP\pinned-account.txt", 'C:\steamcmd\logs\console_log.txt')
           if ($env:INSTALL_DIR) { $paths += $env:INSTALL_DIR }
           $paths += @(Get-ChildItem -Path "$env:RUNNER_TEMP\pinned-*.log" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
           foreach ($p in $paths) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } }

@@ -28,13 +28,33 @@ const good = [
   '[1] [WARN ] [T:1] [ModLoader] [Map] Sample Plugin: feature "One" is off: A::B (no row)',
   '[1] [INFO ] [T:1] [ModLoader] Plugin initialized: Sample Plugin',
 ].join('\n');
-const boot = { alive_at_end: true, exited_early: false, exit_code: null, boot_finished_s: 40, crash_dialog: null, crash_files: [] };
+const attempt = (loadError) => ({ n: 1, seconds: 60, end: 'x', steam_load_error: loadError });
+const boot = {
+  alive_at_end: true, exited_early: false, exit_code: null, boot_finished_s: 40, crash_dialog: null, crash_files: [],
+  attempts: [attempt(false)],
+};
 const without = (s) => good.split('\n').filter((l) => !l.includes(s)).join('\n');
 
 test('the judge passes a clean boot, features off included', () => {
   const r = judge(good, boot);
   assert.deepEqual([r.reason, r.init, r.errors, r.fatals, r.featuresOff, r.crash, r.map], ['OK', true, 0, 0, 1, false, true]);
   assert.ok(!report(r).includes('Sample'), 'no name in the output');
+});
+
+test('features off counts both log forms, each feature once', () => {
+  const absent = (title) => `[1] [INFO ] [T:1] [ModLoader] [Map] Sample Plugin: feature "${title}" is not in this game version: C::D`;
+  assert.equal(judge(`${good}\n${absent('Two')}\n${absent('One')}`, boot).featuresOff, 2);
+});
+
+test('only a Steam load error excuses an earlier attempt', () => {
+  assert.equal(judge(good, { ...boot, attempts: [attempt(true), attempt(false)] }).reason, 'OK');
+  const r = judge(good, { ...boot, attempts: [attempt(false), attempt(false)] });
+  assert.deepEqual([r.reason, r.crash], ['EARLIER_ATTEMPT_LOST', true]);
+  assert.equal(judge(good, { ...boot, attempts: [attempt(true), attempt(false), attempt(false)] }).reason, 'EARLIER_ATTEMPT_LOST');
+  for (const attempts of [undefined, null, [], 'x', [null], [{ n: 1 }], [{ steam_load_error: 'true' }, attempt(false)]]) {
+    assert.equal(judge(good, { ...boot, attempts }).reason, 'ATTEMPTS_UNREADABLE', JSON.stringify(attempts));
+  }
+  assert.ok(read('ci/client-rig-launch.ps1').includes('steam_load_error = $_.load_error'), 'the field the rig writes');
 });
 
 test('the judge fails each case with a fixed code', () => {
@@ -78,6 +98,21 @@ test('order, secrets by step and removal ahead of the verdict', () => {
   assert.match(steps[at('Remove Steam, the login and the source')], /if: always\(\)/);
 });
 
+test('only the account id token outlives the login, and Windows tar unpacks', () => {
+  const pattern = String.raw`'\[U:1:(\d+)\]'`;
+  assert.ok(read('ci/client-rig-launch.ps1').includes(pattern), 'the pattern the launch reads');
+  const drop = steps[at('Remove the login before the source arrives')];
+  assert.ok(drop.includes(pattern));
+  assert.ok(drop.indexOf('-Value $m.Value') >= 0 && drop.indexOf('-Value $m.Value') < drop.indexOf('./ci/steam-cleanup.ps1 -InstallDir'));
+  assert.ok(drop.indexOf('::add-mask::') < drop.indexOf('Set-Content'));
+  const launch = steps[at('Launch the game client')];
+  assert.ok(launch.indexOf('Copy-Item -LiteralPath $account') < launch.indexOf('client-rig-launch.ps1 -Phase Launch'));
+  const last = steps[at('Remove Steam, the login and the source')];
+  for (const f of ['pinned-account.txt', String.raw`C:\steamcmd\logs\console_log.txt`]) assert.ok(last.includes(f), f);
+  assert.ok(!/GITHUB_(ENV|OUTPUT)/.test(drop + launch));
+  assert.ok(steps[at('Fetch the source')].includes(String.raw`& "$env:SystemRoot\System32\tar.exe" -xzf`));
+});
+
 test('nothing is uploaded or cached, and script output goes to files', () => {
   assert.ok(!/upload-artifact|actions\/cache|cache:|GITHUB_STEP_SUMMARY: |>> \$env:GITHUB_STEP_SUMMARY/.test(code));
   for (const s of steps) {
@@ -85,8 +120,16 @@ test('nothing is uploaded or cached, and script output goes to files', () => {
   }
 });
 
-test('the forbidden words are in none of the new files', () => {
-  const words = [['best', 'builder'], ['test', 'branch'], ['public', 'test']].map(([a, b]) => new RegExp(`${a}[\\s_-]*${b}`, 'i'));
+// The words are read from the files that already hold them, so that this one spells none.
+test('no private plugin or branch name is in the new files', () => {
+  const options = read('.github/workflows/sr-private-check.yml').match(/\n {6}plugin:\n(?:.*\n)*? {8}options:\n((?: {10}- .*\n)+)/)[1];
+  const plugins = [...options.matchAll(/- (\S+)/g)].map((m) => m[1].replace(/^(StarRupture-Plugin-|sr-)/, '').split(/(?<=[a-z])(?=[A-Z])|[_-]/));
+  assert.ok(plugins.length > 0 && plugins.some((p) => p.length > 1));
+  const branches = JSON.parse(read('.github/sr-pipeline/rig-branches.json')).map((b) => b.split('_')).filter((p) => p.includes('test'));
+  assert.equal(branches.length, 1);
+  const pairs = branches[0].slice(1).map((part, i) => [branches[0][i], part]);
+  assert.ok(pairs.length > 0);
+  const words = [...plugins, ...pairs].map((parts) => new RegExp(parts.join('[\\s_-]*'), 'i'));
   for (const f of ['.github/workflows/sr-pinned-launch.yml', 'ci/pinned-launch-judge.mjs', 'ci/pinned-launch.test.mjs']) {
     for (const rx of words) assert.ok(!rx.test(read(f)), `${f} ${rx}`);
   }

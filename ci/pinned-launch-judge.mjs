@@ -19,15 +19,25 @@ export function judge(log, boot, pins = PINS) {
   r.init = initialized === 1;
   r.errors = count(/\[ERROR\s*\]/);
   r.fatals = count(/\[FATAL\s*\]/);
-  r.featuresOff = new Set(lines.map((l) => l.match(/\[Map\] .*: feature ".*" is off: .*/)?.[0]).filter(Boolean)).size;
-  r.crash = boot.crash_dialog !== null || !Array.isArray(boot.crash_files) || boot.crash_files.length > 0 || has('FATAL ENGINE CRASH');
+  // A feature is off by a miss (WARN) or because this build lacks what it lists (INFO): one
+  // feature can log both, so count each plugin and title once.
+  r.featuresOff = new Set(lines.map((l) => l.match(/\[Map\] (.*: feature ".*") (?:is off|is not in this game version): /)?.[1]).filter(Boolean)).size;
+  const died = boot.crash_dialog !== null || !Array.isArray(boot.crash_files) || boot.crash_files.length > 0 || has('FATAL ENGINE CRASH');
+  // The rig launches again after an early exit and clears the crash folders, so an earlier
+  // attempt counts as a crash unless Steam's load error ended it.
+  const attempts = Array.isArray(boot.attempts) && boot.attempts.length > 0
+    && boot.attempts.every((a) => typeof a?.steam_load_error === 'boolean') ? boot.attempts : null;
+  const lostEarlier = attempts !== null && attempts.slice(0, -1).some((a) => !a.steam_load_error);
+  r.crash = died || lostEarlier;
   r.map = lines.some((l) => {
     const m = l.match(/\[VersionFeed\] Feed seq (\d+) \(key k2\): (\d+) rows from the feed/);
     return m !== null && m[1] === pins.seq && Number(m[2]) > 0;
   }) && count(new RegExp(`\\[VersionFeed\\]\\s+CL ${pins.cl} \\(this exe\\)`)) > 0;
   r.exitCode = Number.isInteger(boot.exit_code) ? boot.exit_code : null;
   const checks = [
-    ['CRASH', !r.crash],
+    ['CRASH', !died],
+    ['EARLIER_ATTEMPT_LOST', !lostEarlier],
+    ['ATTEMPTS_UNREADABLE', attempts !== null],
     ['GAME_NOT_ALIVE', boot.alive_at_end === true && boot.exited_early === false],
     ['BOOT_NOT_FINISHED', Number.isInteger(boot.boot_finished_s)],
     ['LOADER_VERSION', has(`[init] Build: ${pins.loader} (client)`)],
