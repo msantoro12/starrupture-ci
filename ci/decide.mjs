@@ -604,15 +604,28 @@ export function checkCandidateChange({ candidate, published, cl }) {
   return [`the candidate version object map changes nothing served for CL-${cl} (no new build line, no new or changed row, none dropped), so there is nothing to publish`];
 }
 
+// The rows a candidate holds for a CL and the published file does not serve, as one line: or null when there are none.
+const NAMES_SHOWN = 10;
+function waitingRows(candidate, published, cl) {
+  if (!candidate || !published || candidate.error || published.error) return null;
+  const { differs, added, changed, removed } = servedDifference(candidate, published, cl);
+  if (!differs) return null;
+  const listed = (label, names) => (names.length === 0 ? null : `${label} ${names.length}: ${names.slice(0, NAMES_SHOWN).join(', ')}${names.length > NAMES_SHOWN ? ` and ${names.length - NAMES_SHOWN} more` : ''}`);
+  const groups = [listed('added', added), listed('changed', changed), listed('dropped', removed)].filter((g) => g !== null);
+  return `rows waiting to be published for CL-${cl}: ${groups.join('; ')}. Publishing them needs a publish that names the live seq it replaces (the supersede input)`;
+}
+
 // The version identity of one release, whole: what the released loader and the published file already hold,
 // and what the candidate feed changes against the published file. The one function the decision (before the
 // build: no candidate yet) and the publish job (after it: with the candidate) both call. supersede
 // ({ seq, liveSeq }, a hand dispatch's input) is judged here too, so a second release of a CL is allowed only
-// when it names the release that is live. Returns { reasons, supersedes } (supersedes: the seq replaced, or null).
+// when it names the release that is live. A held CL with no supersede input also names the rows the candidate
+// would add, change or drop. Returns { reasons, supersedes } (supersedes: the seq replaced, or null).
 export function checkIdentity({ repo, cl, buildid, loaderMap = null, publishedMap = null, candidate = null, supersede, historyLoaded }) {
   const reasons = [];
   let supersedes = null;
-  if (supersede !== undefined && supersede !== null && supersede !== '') {
+  const supersedeGiven = supersede !== undefined && supersede !== null && supersede !== '';
+  if (supersedeGiven) {
     const s = checkSupersede({ historyLoaded, repo, cl: String(cl), supersede: supersede.seq, liveSeq: supersede.liveSeq });
     if (s.error) reasons.push(s.error);
     else supersedes = s.seq;
@@ -629,6 +642,9 @@ export function checkIdentity({ repo, cl, buildid, loaderMap = null, publishedMa
   const nothingToWrite = heldHere && unchangedOnly && (supersedes !== null
     ? reasons.length === 1
     : reasons.length === 2 && covered.length === 1 && covered[0].startsWith('the published version object map already holds '));
+  // Said after nothingToWrite is judged: it explains a hold and decides nothing.
+  const waiting = !supersedeGiven && covered.some((r) => r.startsWith('the published version object map already holds ')) ? waitingRows(candidate, publishedMap, cl) : null;
+  if (waiting !== null) reasons.push(waiting);
   return { reasons, supersedes, nothingToWrite };
 }
 
