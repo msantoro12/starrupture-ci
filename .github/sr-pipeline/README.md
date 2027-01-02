@@ -32,7 +32,6 @@ state/steam.json                      recorded build ids (baseline, on main)
 | `sr-symbol-lookup.yml` | manual only (`branch`, `symbol`, optional `bytes`) | Lists every overload of a function in one build's PDB, with its address and leading bytes. Nothing calls it and nothing waits for it. See "Looking up a function in a build's PDB". |
 | `sr-layout-scan.yml` | manual only (`keys`, optional `buildid`) | Reads the layout of any list of classes and members from the PDB of the current public build, with `sr-aobscan --layout`. Publishes nothing. See "Reading layouts of keys the saved layout lacks". |
 | `sr-private-check.yml` | manual only, on `main` (`plugin`, `ref`, `branch`) | Builds one private plugin from a branch and scans it against the game client. See "Checking a private plugin". |
-| `sr-pinned-launch.yml` | manual only, on `main`, no inputs | Launches build 128786 with one pinned private plugin. See "Pinned launch". |
 
 Merging the update PR into main means the update is handled: it advances `state/steam.json`, so the watcher stops reporting that build.
 
@@ -216,16 +215,6 @@ It can be started at any time: its scan job waits its turn for the CI Steam acco
 
 The result is the log, and it holds only pass or fail, error codes with their counts (`C2065 x2`, `LNK2019 x1`), the scan's verdict and counts (green is `PASS`, `NONE` or `GAME-CALL`) and exit codes. No compiler line, path, file name, identifier, pattern or commit subject of the plugin is printed: git, msbuild and the scanner write to files on the runner, which are never uploaded and are deleted at the end. To see the lines behind a code, build the plugin yourself. The branch name you type shows in the log. The build and scan steps take the paths of the runner's command files (the run summary among them) out of the environment, which stops accidental writes only: nothing stops code of the plugin or its build that sets out to write something public. This repository is public, so the scan job uploads no artifact or cache and writes no comment or issue. It reads its secrets from the environment `private-read` (deployment branch: `main` only): `SR_READ_TOKEN_STARRUPTURE_MODLOADER`, named in one step, and a copy of the two Steam secrets (see "Steam login for the client check"). The scanner, the SDKs' build files and the plugin run in a job that holds those secrets, so the loader, Plugin SDK and Game SDK are pinned to full commits in the workflow's `env:`; change them by pull request after reading what changed.
 
-### Pinned launch
-
-`sr-pinned-launch.yml` builds one private plugin at a pinned commit and starts game build 128786 with it under loader v1.29.0 and the pinned version map. Every pin is in the workflow's `env:`; change them by pull request.
-
-```bash
-gh workflow run sr-pinned-launch.yml --ref main
-```
-
-The log ends with yes/no answers, line counts and `PASS` or `FAIL <reason code>` (`ci/pinned-launch-judge.mjs`). Features that are off do not fail it. Nothing is uploaded. It fails early if the live version map is no longer the pinned one. A failed game install prints one code: `LOGIN_REJECTED` (no successful sign-in was seen), `RATE_LIMITED`, `NO_LICENSE`, `WRONG_BUILD`, `NOT_INSTALLED` or `OTHER`.
-
 ### The scan gate
 
 `sr-aobscan --plugin` loads the DLL, so the DLL's code runs. `ci/scan-gate.ps1` allows that only for a DLL this run built from source, under that build's output folder, from one of:
@@ -316,7 +305,6 @@ Copied from the loader's `release.yml` and the plugins' `release.yml` build step
 | `sr-layout-scan` / `scan` | `contents: read`, environment `steam-client` | reads the Steam login in the secrets check, the install and the leak-gate steps only, and removes it before it reads any game file; the two inputs reach steps through env only; no write permission |
 | `sr-private-check` / `scanner` | `contents: read` | check out the pinned loader, build the scanner; no secret, no environment |
 | `sr-private-check` / `scan` | `contents: read`, environment `private-read` | the one job that fetches a private plugin; the read token in one step, the Steam login in the install step only, removed before the plugin is fetched; no write permission |
-| `sr-pinned-launch` / `launch` | `contents: read`, environment `private-read` | the read token in the fetch step only, the Steam login in the install and launch steps only; no write permission |
 
 The repo setting "Allow GitHub Actions to create and approve pull requests" must be on (Settings, Actions, General, or `gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true`).
 
