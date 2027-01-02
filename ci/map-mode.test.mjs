@@ -8,12 +8,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateKeyPairSync } from 'node:crypto';
-import { MapError, addFunction, emit, exportFeed, keepPublished, parse, parseFeed, parseKeys, parseRowList, preserveCheck } from './version-map.mjs';
+import { MapError, addFunction, emit, exportFeed, importPublished, keepPublished, parse, parseFeed, parseKeys, parseRowList, preserveCheck } from './version-map.mjs';
 import { signFeed } from './vmap-sign.mjs';
 import { kindOf, mapMode, serverCompleteness, serverMode, tupleOf } from './map-mode.mjs';
 import { parseLayoutReport } from './layout-table.mjs';
@@ -1321,4 +1321,51 @@ test('write and complete with --held: a held function key gets no row, refuses n
   assert.ok(!parse(readFileSync(h, 'utf8')).functions.some((x) => x.key === 'GWorld' && x.cl === 130000));
   assert.match(tool('complete', h, '--cl', '130000').stderr, /missing: GWorld/);
   assert.doesNotMatch(tool('complete', h, '--cl', '130000', '--held', held).stderr, /GWorld/);
+});
+
+test('server: a params struct row takes parmsEnd, a published padded row stands, and any other size is a problem', () => {
+  const entries = [{ key: 'GameplayStatics_GetAllActorsOfClass', result: 'OK', size: 32, parmsEnd: 32 }, { key: 'WidgetBlueprintLibrary_SetInputMode_GameAndUIEx', result: 'OK', size: 24, parmsEnd: 19 }, { key: 'UCrX::Member', result: 'OK', offset: 8, size: 24, parmsEnd: 19 }];
+  const input = serverInput({ layout: entries, scan: [] });
+  const size = (out, key) => out.map.fields.find((f) => f.key === key).size;
+  const first = serverMode(null, input);
+  assert.deepEqual(first.problems, []);
+  assert.equal(size(first, 'WidgetBlueprintLibrary_SetInputMode_GameAndUIEx'), 19);
+  assert.equal(size(first, 'UCrX::Member'), 24);
+  assert.equal(size(first, 'GameplayStatics_GetAllActorsOfClass'), 32);
+  const published = (value) => serverMode(first.text.replaceAll('0x13, 0x00', `${value}, 0x00`), input);
+  const kept = published('0x18');
+  assert.deepEqual(kept.problems, []);
+  assert.equal(size(kept, 'WidgetBlueprintLibrary_SetInputMode_GameAndUIEx'), 24);
+  assert.equal(published('0x20').problems.length, 1);
+});
+
+// sr-server-check.yml's order: the header is made from the report alone, and the published file is taken after it.
+test('server: a published padded row stands when the published file is taken after the server command', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'map-mode-padded-'));
+  const h = join(dir, 'server.h');
+  const key = 'WidgetBlueprintLibrary_SetInputMode_GameAndUIEx';
+  const run = (entry) => {
+    rmSync(h, { force: true });
+    writeFileSync(join(dir, 'layout.json'), JSON.stringify({ keys: [{ key, result: 'OK', ...entry }] }));
+    const r = spawnSync(process.execPath, [TOOL, 'server', h, '--cl', '127004', '--stamp', '0x2E3595FF', '--size', '0x0E2A8000', '--build-id', '25642172', '--layout', join(dir, 'layout.json')], { encoding: 'utf8', windowsHide: true });
+    assert.equal(r.status, 0, r.stderr);
+    return parse(readFileSync(h, 'utf8'));
+  };
+  try {
+    const published = parseFeed(exportFeed(run({ size: 24 })));
+    assert.equal(existsSync(`${h}.padded.json`), false, 'a report without parmsEnd leaves no list');
+    const made = run({ size: 24, parmsEnd: 19 });
+    assert.equal(made.fields[0].size, 19);
+    const sized = JSON.parse(readFileSync(`${h}.padded.json`, 'utf8'));
+    assert.deepEqual(sized, { cl: 127004, padded: { [key]: 24 } });
+    const out = importPublished(made, published, { sized });
+    assert.deepEqual(out.conflicts, []);
+    assert.equal(out.map.fields[0].size, 24);
+    assert.equal(importPublished(made, published, { sized: { ...sized, cl: 130001 } }).conflicts.length, 1, 'the list of another build is not used');
+    assert.equal(importPublished(made, published, { sized: { cl: 127004, padded: { [key]: 32 } } }).conflicts.length, 1, 'any other size is still a conflict');
+    const listed = importPublished(made, published, { sized, changed: parseRowList(`field\t${key}\t127004\tthe real size\n`) });
+    assert.equal(listed.map.fields[0].size, 19, 'a listed change stands');
+    run({ size: 24 });
+    assert.equal(existsSync(`${h}.padded.json`), false, 'the list of an earlier run is removed');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

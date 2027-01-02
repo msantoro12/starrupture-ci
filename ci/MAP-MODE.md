@@ -405,7 +405,8 @@ It also writes a **class-key row** (the key is the class name alone, offset 0, s
 mask 0) for the size of every class a component requests (`size <Class>
 check|compiled|live` in `--uses`), on every build and whether or not the size
 changed, so each CL has its own row and none falls back to another build's. N is the
-size the new build's `--layout` report gives for the class. It goes through the same
+size the new build's `--layout` report gives for the class, or, for a params struct, its `parmsEnd`
+(where the last parameter ends; the rest of the size is padding). It goes through the same
 add-field rule as a member row: the same row again changes nothing, another value for
 that key and CL is refused. A class the new build does not resolve gets no row (what
 depended on it is degraded or refused below), and a requested class with no entry in
@@ -786,7 +787,10 @@ the chain step runs `version-map.mjs restore-published` for the run's build:
 - A published function row that the run measured as absent (no address) is put back as the real row.
   The same holds for a member row the run found no member for, and for an absent row the run measured
   with fewer owners. A real published row is never replaced by an absent one.
-- A row the run measured with other content (offset, size, mask, address or pattern) stays as measured.
+- A params struct row published at the padded size, with the same offset and mask, is put back over the
+  `parmsEnd` one the run measured (`field-rows.mjs` lists those sizes in `<header>.padded.json`).
+  The server header does the same when it takes the published server file (`map-mode.mjs server` writes the list).
+- Any other row the run measured with other content (offset, size, mask, address or pattern) stays as measured.
   The preserve check then holds on it, and the message says so: add the row to `ci/changed-rows.txt`
   with a reason if the new content is right.
 - A row in `ci/retired-rows.txt` is not put back. A row in `ci/changed-rows.txt` that the run measured is left

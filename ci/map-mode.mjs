@@ -53,12 +53,12 @@
 // fork needs a deploy key and an `auto/**` ruleset there. Credential setup is not
 // done by this tool; the checklist is in ci/MAP-MODE.md.
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   EXIT_BAD_SIGNATURE, EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, KIND, MapError, SERVER_SCOPED_KEY, SignatureRefused, addAbsent, addBuild, addField, addFunction, buildMismatch, checkMap, emit, emptyMap, importPublished, isGlobalKind,
-  keepPublished, parse, parseFeed, parseHeld, parseKeys, parseRowList, parseSignedFeedRows, readPublished, replaceBuild, unionKeys,
+  keepPublished, paddedFile, parse, parseFeed, parseHeld, parseKeys, parseRowList, parseSignedFeedRows, readPublished, replaceBuild, unionKeys, wholeSize, writePadded,
 } from './version-map.mjs';
 import { ParseError } from './layout-diff.mjs';
 import { REFLECTED_SIZE_KEYS, registerSized } from './field-rows.mjs';
@@ -534,14 +534,14 @@ function clientFp(clientFeed, key) {
 //   - the same CL with another stamp or size is a hotfix: nothing is written for it, the existing build
 //     line stays, and `hotfix` says so.
 // A row already there with other values is a refusal, as for the client. Returns
-// { map, text, added: { builds, fields, functions }, unplaced, skipped, hotfix, notes, problems }.
+// { map, text, added: { builds, fields, functions }, unplaced, skipped, hotfix, notes, problems, padded }; `padded` is for writePadded.
 export function serverMode(headerText, input, { base = null, clientFeed = null } = {}) {
   const b = input.build ?? {};
   const cl = numberOf(b.cl, 'build.cl', { lo: 1 });
   const stamp = numberOf(b.stamp, 'build.stamp', { lo: 1 });
   const size = numberOf(b.size, 'build.size', { lo: 1 });
   if (!/^\d+$/.test(String(b.buildId ?? ''))) throw new MapError(`build.buildId ${JSON.stringify(b.buildId)} is not a Steam build id`);
-  const out = { map: null, text: null, added: { builds: 0, fields: 0, functions: 0 }, unplaced: [], skipped: [], hotfix: null, notes: [], problems: [] };
+  const out = { map: null, text: null, added: { builds: 0, fields: 0, functions: 0 }, unplaced: [], skipped: [], hotfix: null, notes: [], problems: [], padded: {} };
   let map = headerText === null ? emptyMap('server', cl) : parse(headerText, 'the header');
   if (map.flavour !== 'server') throw new MapError(`the server command writes a server header; this one is a ${map.flavour} map`);
   if (base) {
@@ -569,7 +569,10 @@ export function serverMode(headerText, input, { base = null, clientFeed = null }
     if (registerSized(k.key, k.size)) { out.notes.push(`${k.key}: the PDB size is the register's; no row`); continue; }
     const member = k.key.includes('::');
     if (member && !Number.isInteger(k.offset)) { out.problems.push(`${k.key}: the layout entry is OK without an offset`); continue; }
-    const row = { key: k.key, cl, offset: member ? k.offset : 0, size: k.size, mask: member ? (k.boolMask ?? 0) : 0 };
+    const row = { key: k.key, cl, offset: member ? k.offset : 0, size: member ? k.size : wholeSize(k), mask: member ? (k.boolMask ?? 0) : 0 };
+    // A params struct's row already published at its padded size stands.
+    if (row.size !== k.size && map.fields.some((f) => f.key === row.key && f.cl === cl && f.offset === 0 && f.mask === 0 && f.size === k.size)) continue;
+    if (row.size !== k.size) out.padded[k.key] = k.size;
     if (attempt(() => addField(map, row))) out.added.fields++;
   }
   for (const r of [...(input.scan ?? [])].filter((x) => typeof x?.key === 'string').sort((x, y) => cmp(x.key, y.key))) {
@@ -682,6 +685,7 @@ export function main(argv) {
   if (cmd === 'server' && header && o.cl) {
     try {
       if (!o.layout && !o.scan) throw new MapError('give --layout <layout.json> or --scan <scan.json>, or both');
+      rmSync(paddedFile(header), { force: true });
       let scan = null;
       if (o.scan) {
         scan = JSON.parse(readFileSync(o.scan, 'utf8').replace(/^﻿/, '')).patterns;
@@ -703,6 +707,7 @@ export function main(argv) {
         return EXIT_VIOLATION;
       }
       writeFileSync(header, out.text);
+      writePadded(header, Number(o.cl), out.padded);
       for (const n of out.notes) process.stdout.write(`note: ${n}\n`);
       for (const u of out.unplaced) process.stdout.write(`no row: ${u.key} (${u.result})\n`);
       process.stdout.write(`map-mode server: ${out.added.builds} build lines, ${out.added.fields} field rows, ${out.added.functions} function rows added; ${out.unplaced.length} keys not placed, ${out.skipped.length} rows not for the server file${out.hotfix ? '; a hotfix exe: nothing written for it' : ''}\n`);

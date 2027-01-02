@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FEED_MAX_BYTES, MapError, SignatureRefused, addAbsent, addAbsentField, addBuild, addField, addFunction, carriedFieldKeys, buildIdOf, checkMap, clOfBuild, emit, emptyMap, exportFeed, feedDelta, holdsCl, importPublished, parse,
-  parseFeed, parseHeld, parseKeys, parseRowList, preserveCheck, prune, readPublished, removeKey, replaceBuild, restorePublished, unionKeys, withoutHeld,
+  parseFeed, parseHeld, parseKeys, parseRowList, preserveCheck, prune, readPublished, removeKey, replaceBuild, restorePublished, unionKeys, wholeSize, withoutHeld,
 } from './version-map.mjs';
 import { signFeed } from './vmap-sign.mjs';
 
@@ -702,12 +702,12 @@ const rowOf = (key, cl, extra = {}) => ({ key, kind: 1, fp: 0, cl, absent: false
 const goneRow = (r, owners = ['WAILA']) => ({ ...r, absent: true, pattern: null, rva: 0, resultOffset: 0, followRel32At: -1, followRipDispAt: -1, owners });
 
 // The published file: the fixture's data plus a build and rows the fixture's header does not have, signed.
-function published() {
+function published(extraFields = []) {
   const k = keyPair();
   const map = parseFeed(exportFeed(parse(fixture('loader.h'))));
   map.builds.push({ cl: 130001, stamp: 0x55555555, size: 0x05000000, source: 'steam_build 130001' });
   map.functions.push(rowOf('UCrPublished::OnlyThere', 130001), goneRow(rowOf('UCrPublished::NoAddress', 130001)));
-  map.fields.push({ key: 'ATest::Native', cl: 130001, offset: 0x50, size: 4, mask: 0, member: null });
+  map.fields.push({ key: 'ATest::Native', cl: 130001, offset: 0x50, size: 4, mask: 0, member: null }, ...extraFields);
   const text = signFeed(exportFeed(map), k.pem, { keyId: 'k1' }).text;
   return { map, text, read: () => readPublished(text, { keys: k.keys }), keys: k.keys };
 }
@@ -1385,5 +1385,52 @@ test('export-feed --held --published: a signed file keeps its rows of a held key
     assert.deepEqual(lines(readFileSync(s.path('feed.txt'), 'utf8')), []);
     // The client's file is not taken as the server's published base.
     assert.notEqual(run('export-feed', s.path('s.h'), ...out, '--server', '--published', s.path('k1.txt'), '--allow-test-key').code, 0);
+  } finally { s.done(); }
+});
+
+test('wholeSize takes parmsEnd when it is above 0, else the size', () => {
+  assert.equal(wholeSize({ size: 40, parmsEnd: 34 }), 34);
+  assert.equal(wholeSize({ size: 32, parmsEnd: 32 }), 32);
+  assert.equal(wholeSize({ size: 680 }), 680);
+  assert.equal(wholeSize({ size: 1, parmsEnd: 0 }), 1);
+});
+
+const PARMS = { key: 'AssetRegistry_GetAssetsByClass', cl: 130001, offset: 0, size: 40, mask: 0, member: null };
+
+test('restorePublished: a published row at the padded size is kept over the parmsEnd one', () => {
+  const p = published([PARMS]);
+  const run = (size, options) => {
+    const map = importPublished(lacking(), p.read()).map;
+    map.fields = map.fields.map((r) => (r.key === PARMS.key ? { ...r, size } : r));
+    const out = restorePublished(map, p.read(), 130001, options);
+    return { ...out, size: map.fields.find((r) => r.key === PARMS.key).size };
+  };
+  const padded = { [PARMS.key]: 40 };
+  assert.deepEqual(run(34, { padded }), { kept: [{ name: `field ${PARMS.key} @ CL-130001`, why: 'published at the padded size' }], differs: [], size: 40 });
+  const held = { kept: [], differs: [`field ${PARMS.key} @ CL-130001`], size: 34 };
+  assert.deepEqual(run(34), held);
+  assert.deepEqual(run(34, { padded: { [PARMS.key]: 48 } }), held, 'published at neither value');
+  assert.deepEqual(run(34, { padded, changed: list(['field', PARMS.key, '130001', 'x']) }), { kept: [], differs: [], size: 34 });
+});
+
+test('restore-published reads <header>.padded.json only for the build it restores', () => {
+  const s = scratch({ h: fixture('loader.h'), 'k1.txt': k1Fixture() });
+  try {
+    const k1 = ['--published', s.path('k1.txt'), '--allow-test-key'];
+    writeFileSync(s.path('retired.txt'), 'build\t-\t128786\tthe fixture build is not the loader fixture one\n');
+    assert.equal(run('import-published', s.path('h'), ...k1, '--retired', s.path('retired.txt')).code, 0);
+    const map = parse(readFileSync(s.path('h'), 'utf8'));
+    const size = (m) => m.fields.find((f) => f.key === 'ATest::Native' && f.cl === 130001).size;
+    const published = size(map);
+    map.fields = map.fields.map((f) => (f.key === 'ATest::Native' && f.cl === 130001 ? { ...f, size: published - 1 } : f));
+    const restore = (cl) => {
+      writeFileSync(s.path('h'), emit(map));
+      writeFileSync(s.path('h.padded.json'), JSON.stringify({ cl, padded: { 'ATest::Native': published } }));
+      const r = run('restore-published', s.path('h'), ...k1, '--cl', '130001');
+      assert.equal(r.code, 0, r.err);
+      return size(parse(readFileSync(s.path('h'), 'utf8')));
+    };
+    assert.equal(restore(130001), published);
+    assert.equal(restore(130000), published - 1);
   } finally { s.done(); }
 });

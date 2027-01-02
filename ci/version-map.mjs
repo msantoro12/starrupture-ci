@@ -109,6 +109,19 @@ export const isGlobalKind = (kind) => kind === KIND.FUNCTION_START || kind === K
 
 export class MapError extends Error {}
 
+// The size a class key's row takes from a layout entry. A params struct also reports parmsEnd, where its
+// last parameter ends; the size above that is padding up to the struct's alignment.
+export const wholeSize = (k) => (Number.isInteger(k.parmsEnd) && k.parmsEnd > 0 ? k.parmsEnd : k.size);
+
+// The padded sizes of the params structs a run sized by parmsEnd, kept beside the header it wrote: { cl, padded: { key: size } }.
+// A published row at that size stands (importPublished, restorePublished). A file with no such struct is not written.
+export const paddedFile = (header) => `${header}.padded.json`;
+export function writePadded(header, cl, padded) {
+  if (Object.keys(padded).length) writeFileSync(paddedFile(header), JSON.stringify({ cl, padded }) + '\n');
+}
+const readPadded = (header) => (existsSync(paddedFile(header)) ? JSON.parse(readFileSync(paddedFile(header), 'utf8')) : { cl: null, padded: {} });
+const atPaddedSize = (padded, have, p) => padded[p.key] === p.size && have.offset === p.offset && have.mask === p.mask;
+
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const hex8 = (n) => '0x' + n.toString(16).toUpperCase().padStart(8, '0');
 const hex = (n) => '0x' + n.toString(16).toUpperCase();
@@ -752,7 +765,8 @@ const differsIn = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
 // rows it lacks added, on a copy. A row both hold with other content is a conflict (an absent row
 // against a verified one included), unless changed lists it: then the header's row stands and it is
 // in `kept`. Retired rows are not added. With any conflict `map` is null: nothing is merged.
-export function importPublished(base, published, { retired = NO_ROWS, changed = NO_ROWS } = {}) {
+// `sized` (see writePadded) is no conflict: the published row at the padded size replaces the measured one.
+export function importPublished(base, published, { retired = NO_ROWS, changed = NO_ROWS, sized = { cl: null, padded: {} } } = {}) {
   need(base.flavour !== 'plugin', "the published feed is the loader map's or the server's");
   // A server feed does not merge into a client header, nor the reverse: its builds all carry the server label, or none does.
   need(published.builds.every((b) => RE_SERVER_SOURCE.test(b.source) === (base.flavour === 'server')),
@@ -798,7 +812,10 @@ export function importPublished(base, published, { retired = NO_ROWS, changed = 
     const listed = changed.has('field', p.key, p.cl);
     const have = fields.get(fieldId(p));
     if (have) {
-      if (canon(have) !== canon(p)) clash(listed, `field ${rowName(p)}: differs in ${differsIn(have, p)}`);
+      if (canon(have) !== canon(p)) {
+        if (!listed && p.cl === sized.cl && atPaddedSize(sized.padded, have, p)) map.fields[map.fields.indexOf(have)] = { ...p };
+        else clash(listed, `field ${rowName(p)}: differs in ${differsIn(have, p)}`);
+      }
     } else if (absentFields.has(fieldId(p))) {
       clash(listed, `field ${rowName(p)}: the header records the member as absent on this build, the published feed has a row`);
     } else {
@@ -845,8 +862,10 @@ export function preserveCheck(next, published, { retired = NO_ROWS, changed = NO
 // changed list names it). A retired row is left alone, and so is a changed-list row the run measured; one
 // the run left out is put back, since the list excuses a change and never a loss. A run whose build row is
 // not the published one (another exe at the same CL) keeps nothing: its rows are not the published rows.
+// `padded` ({ key: size }, from field-rows.mjs) names the params structs this run sized by parmsEnd: a published row at
+// that padded size, with the same offset and mask, is put back over the measured one, unless the changed list names it.
 // Returns { kept: [{ name, why }], differs: [name] }.
-export function restorePublished(map, published, cl, { retired = NO_ROWS, changed = NO_ROWS } = {}) {
+export function restorePublished(map, published, cl, { retired = NO_ROWS, changed = NO_ROWS, padded = {} } = {}) {
   need(map.flavour === 'loader', "the published feed is the loader map's");
   const kept = [];
   const differs = [];
@@ -872,7 +891,12 @@ export function restorePublished(map, published, cl, { retired = NO_ROWS, change
   for (const p of published.fields.filter((r) => r.cl === cl && !isRetired(retired, 'field', r.key, cl))) {
     const have = map.fields.find((r) => fieldId(r) === fieldId(p));
     if (have) {
-      if (canon(have) !== canon(p) && !changed.has('field', p.key, cl)) differs.push(`field ${rowName(p)}`);
+      if (canon(have) !== canon(p) && !changed.has('field', p.key, cl)) {
+        if (atPaddedSize(padded, have, p)) {
+          map.fields[map.fields.indexOf(have)] = { ...p };
+          kept.push({ name: `field ${rowName(p)}`, why: 'published at the padded size' });
+        } else differs.push(`field ${rowName(p)}`);
+      }
       continue;
     }
     const gone = (map.absentFields ?? []).some((r) => fieldId(r) === fieldId(p));
@@ -1187,8 +1211,10 @@ export function main(argv) {
     if (cmd === 'restore-published') {
       const cl = num(opt, 'cl', { required: true });
       const map = load();
-      const out = restorePublished(map, published, cl, lists);
-      if (out.kept.length) save(map, `kept ${out.kept.length} published rows of CL-${cl} that this run did not measure`);
+      // A file for another build is not this run's.
+      const sized = readPadded(file);
+      const out = restorePublished(map, published, cl, { ...lists, padded: sized.cl === cl ? sized.padded : {} });
+      if (out.kept.length) save(map, `kept ${out.kept.length} published rows of CL-${cl} that this run ${out.kept.some((k) => k.why === 'published at the padded size') ? 'did not measure or sized by parmsEnd' : 'did not measure'}`);
       for (const k of out.kept) process.stdout.write(`kept published ${k.name}: ${k.why}\n`);
       for (const d of out.differs) process.stdout.write(`measured other content than the published ${d}; if that is meant, ci/changed-rows.txt takes it with a reason\n`);
       if (opt.report) writeFileSync(opt.report, JSON.stringify({ cl, kept: out.kept, differs: out.differs }, null, 2) + '\n');
@@ -1202,7 +1228,7 @@ export function main(argv) {
       const what = out.held ? `keys of the extra list have no published entry for CL-${out.from}` : `field keys of CL-${out.from}${extra.length ? ' and the extra list' : ''} are not in the key list`;
       process.stdout.write(out.from === null ? 'carry-keys: no field keys to carry\n' : `carry-keys: ${out.keys.length} ${what}\n`);
     } else if (cmd === 'import-published') {
-      const out = importPublished(load(), published, lists);
+      const out = importPublished(load(), published, { ...lists, sized: readPadded(file) });
       if (!out.map) {
         process.stderr.write(`version-map: hold: ${out.conflicts.length} rows differ between ${file} and the published feed; ${file} is not changed. A change meant on purpose goes in the changed list with its reason.\n${capped(out.conflicts)}`);
         return EXIT_VIOLATION;

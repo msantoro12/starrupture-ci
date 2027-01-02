@@ -91,12 +91,12 @@
 // Exit codes: 0 written (read `absent` and `degraded`), 3 refused (header
 // untouched; the report lists every problem), 2 usage or malformed input.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ParseError } from './layout-diff.mjs';
 import { diffLayoutReports, parseLayoutReport, selectKeys } from './layout-table.mjs';
 import { parseNativeKeys } from './apply-proposals.mjs';
-import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, MapError, addAbsentField, addField, emit, parse, parseHeld, parseKeys, unionKeys } from './version-map.mjs';
+import { EXIT_ERROR, EXIT_OK, EXIT_VIOLATION, MapError, addAbsentField, addField, emit, parse, parseHeld, paddedFile, parseKeys, unionKeys, wholeSize, writePadded } from './version-map.mjs';
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const hex = (n) => '0x' + n.toString(16).toUpperCase();
@@ -171,6 +171,13 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
   const absent = [];
   const covered = new Set();
   const degraded = new Map();
+  // Class keys whose row takes parmsEnd, with the padded size it was read as before (see main).
+  const padded = {};
+  const whole = (key, n) => {
+    const size = wholeSize(n);
+    if (size !== n.size) padded[key] = n.size;
+    return size;
+  };
   const optional = keys.optionalFields ?? new Set();
   const optionalBy = keys.optionalBy ?? new Map();
   // A held key (ci/held-keys.txt) gets no row, present or absent, and gates nothing: it is in none of the lists below.
@@ -243,7 +250,7 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
       problems.push(`native ${key}: not found on the new build (${n.result}); an unverified row never ships`);
       continue;
     }
-    let size = n.size;
+    let size = isClassKey(key) ? whole(key, n) : n.size;
     if (REFLECTED_SIZE_KEYS.has(key)) {
       const built = keys.native.get(key);
       if (!built) { problems.push(`native ${key}: the PDB sizes it as a register; the key list must give the built size (offset size mask)`); continue; }
@@ -343,7 +350,7 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
       const n = nextBy.get(key);
       if (!n) { problems.push(`class ${key}: a component requests its size, and the new build's report has no entry`); continue; }
       if (n.result !== 'OK') { notes.push(`class ${key}: no size row, the new build reports ${n.result}`); continue; }
-      rows.push(sizeRow(key, cl, n.size));
+      rows.push(sizeRow(key, cl, whole(key, n)));
     }
   }
   const listed = new Set([...rows.map((r) => r.key), ...keys.native.keys(), ...keys.fields]);
@@ -352,14 +359,14 @@ export function planFieldRows(keys, next, base, cl, uses = null, sources = new M
     const cls = isClassKey(key);
     if (registerSized(key, n?.size)) notes.push(`${key}: carried from the published build; its PDB size is the register's, no row`);
     else if (n?.result === 'OK' && Number.isInteger(cls ? n.size : n.offset)) {
-      rows.push(cls ? sizeRow(key, cl, n.size) : rowOf(key, cl, n));
+      rows.push(cls ? sizeRow(key, cl, whole(key, n)) : rowOf(key, cl, n));
       notes.push(`${key}: carried from the published build; resolved on CL-${cl}, row written`);
     } else notes.push(`${key}: carried from the published build; ${n ? n.result : "not in the new build's report"} on CL-${cl}, no row`);
   }
   rows.sort((a, b) => cmp(a.key, b.key));
   absent.sort((a, b) => cmp(a.key, b.key));
   const byOwner = Object.fromEntries([...degraded].sort((a, b) => cmp(a[0], b[0])).map(([o, list]) => [o, list.sort((a, b) => cmp(a.key, b.key))]));
-  return { problems, rows, absent, covered: [...covered].sort(cmp), notes, alerts, degraded: byOwner };
+  return { problems, rows, absent, covered: [...covered].sort(cmp), notes, alerts, degraded: byOwner, padded };
 }
 
 // The header text with the rows added, or the reasons it was refused.
@@ -373,13 +380,15 @@ export function fieldRows(headerText, { cl, keys, next, base, uses = null, sourc
   let added = 0;
   if (!problems.length) {
     for (const r of plan.rows) {
+      // A row the header already has at the struct's padded size (published that way) stands.
+      if (out.fields.some((f) => f.key === r.key && f.cl === r.cl && f.offset === r.offset && f.mask === r.mask && f.size === plan.padded[r.key])) continue;
       try { if (addField(out, r)) added++; } catch (e) { if (!(e instanceof MapError)) throw e; problems.push(e.message); }
     }
     for (const a of plan.absent) {
       try { addAbsentField(out, { key: a.key, cl }); } catch (e) { if (!(e instanceof MapError)) throw e; problems.push(e.message); }
     }
   }
-  return { text: problems.length ? null : emit(out), added, rows: plan.rows.map((r) => r.key), problems, absent: plan.absent, covered: plan.covered, notes: plan.notes, alerts: plan.alerts, degraded: plan.degraded };
+  return { text: problems.length ? null : emit(out), added, rows: plan.rows.map((r) => r.key), problems, absent: plan.absent, covered: plan.covered, notes: plan.notes, alerts: plan.alerts, degraded: plan.degraded, padded: plan.padded };
 }
 
 // The plain key list the check's layout step writes. That step does not fail the check, so a missing list is
@@ -452,7 +461,9 @@ export function main(argv) {
     process.stderr.write('usage: field-rows.mjs write <header> --cl <CL> --next <layout.json> [--base <layout.json> | --base-missing <reason>] (--keys <keys.txt>... | --native-keys <native-keys.txt> --layout-keys <list> [--uses <uses.txt> [--sources <commits.json>]]) [--carry-keys <file>] [--held <list>] [--report <file>]\n');
     return EXIT_ERROR;
   }
+  // For version-map.mjs restore-published: a published row at the padded size is kept. One left by an earlier run is removed.
   try {
+    rmSync(paddedFile(header), { force: true });
     const keys = fromCheck
       ? keysFromCheck(readFileSync(o['native-keys'], 'utf8'), readLayoutKeys(o['layout-keys']))
       : unionKeys(o.keys.map((p) => parseKeys(readFileSync(p, 'utf8'), p)));
@@ -467,6 +478,7 @@ export function main(argv) {
       return EXIT_VIOLATION;
     }
     writeFileSync(header, out.text);
+    writePadded(header, Number(o.cl), out.padded);
     process.stdout.write(`field-rows: ${out.added} rows added${out.absent.length ? `, ${out.absent.length} absent (${out.absent.map((p) => p.key).join(', ')})` : ''}\n`);
     for (const [owner, list] of Object.entries(out.degraded)) process.stdout.write(`field-rows: ${owner} degraded: ${list.map((d) => `${d.key} off (${d.severity})`).join(', ')}\n`);
     return EXIT_OK;
