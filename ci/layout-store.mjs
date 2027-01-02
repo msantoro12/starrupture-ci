@@ -131,7 +131,8 @@ export function buildRecord({ result, scanner, layoutText, run, workflowSha, at,
   for (const k of record.keys) {
     const had = merged.get(k.key);
     if (had && !sameEntry(had, k) && !remeasured(had, k)) throw new MapError(`CL-${cl} is already stored with another result for ${k.key}; nothing is overwritten`);
-    merged.set(k.key, k);
+    // A measurement without parmsEnd does not lose a stored one.
+    merged.set(k.key, had?.parmsEnd !== undefined && k.parmsEnd === undefined ? { ...k, parmsEnd: had.parmsEnd } : k);
   }
   return { ...record, keys: [...merged.values()].sort((a, b) => cmp(a.key, b.key)) };
 }
@@ -146,7 +147,7 @@ const remeasured = (had, k) => k.result === 'OK' && (had.result !== 'OK'
 
 // True when two records describe the same build with the same keys and values (run, sha and time are information only).
 export function sameLayout(a, b) {
-  return IDENTITY.every((f) => a[f] === b[f]) && a.keys.length === b.keys.length && a.keys.every((k, i) => sameEntry(k, b.keys[i]));
+  return IDENTITY.every((f) => a[f] === b[f]) && a.keys.length === b.keys.length && a.keys.every((k, i) => sameEntry(k, b.keys[i]) && k.parmsEnd === b.keys[i].parmsEnd);
 }
 
 // The release asset for `cl`, or a MapError naming why it is not trusted: it must be listed, uploaded by the
@@ -209,7 +210,8 @@ const hex = (n) => (Number.isInteger(n) ? `0x${n.toString(16)}` : String(n));
 
 // The header's field rows for the CL it was built for are an independent source for the record's values.
 // Every key that has both must agree on offset, size and mask. A class key is a struct size (offset 0,
-// mask 0); a key in REFLECTED_SIZE_KEYS holds the built size in the header and may hold the PDB's register size in
+// mask 0), and a params struct's row may hold its parmsEnd instead;
+// a key in REFLECTED_SIZE_KEYS holds the built size in the header and may hold the PDB's register size in
 // the record, so its size is not compared. A header key the record lacks, and a renamed member (the record
 // looks keys up by name, so it cannot hold the renamed one), is skipped, but a pass that compared under half
 // of the header's rows proves nothing and is refused too.
@@ -231,7 +233,8 @@ function crossCheck(rows, built, record, source = 'header', excused = null, warn
     compared++;
     const cls = r.isClass ?? !r.key.includes('::');
     const sz = REFLECTED_SIZE_KEYS.has(r.key) || r.size === null;
-    const rec = { offset: cls ? 0 : k.offset, size: k.size, mask: cls ? 0 : (k.boolMask ?? 0) };
+    const size = cls && k.parmsEnd > 0 && r.size === k.parmsEnd ? k.parmsEnd : k.size;
+    const rec = { offset: cls ? 0 : k.offset, size, mask: cls ? 0 : (k.boolMask ?? 0) };
     const diff = k.result !== 'OK' || rec.offset !== r.offset || rec.mask !== r.mask || (!sz && rec.size !== r.size);
     if (diff && excused && k.result === 'OK') {
       const found = [['offset', rec.offset, r.offset], ['size', rec.size, r.size], ['mask', rec.mask, r.mask]].filter(([f, have, want]) => have !== want && !(f === 'size' && sz));

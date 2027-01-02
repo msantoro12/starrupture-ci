@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { emit, exportFeed, parse, parseKeys, unionKeys } from './version-map.mjs';
+import { addField, emit, exportFeed, parse, parseKeys, unionKeys } from './version-map.mjs';
 import { planFieldRows } from './field-rows.mjs';
 import { renderHeader } from './layout-table.mjs';
 import { PUBLISHED, SCHEMA, SDK_TABLES, SDK_TABLE_CHECK, assetName, buildRecord, main, parseDifferences, readRecord, referenceFor, sameLayout } from './layout-store.mjs';
@@ -990,4 +990,30 @@ test('command line: record against a stored asset writes nothing when it adds no
   assert.equal(hand.code, 3);
   assert.match(hand.err, /not trusted/);
   assert.equal(run(base.concat(['--existing', p('stored.json')])).code, 3, '--existing needs --release');
+});
+
+const PARMS = { key: 'AssetRegistry_GetAssetsByClass', result: 'OK', size: 40, parmsEnd: 34 };
+
+test('record: parmsEnd is kept when a later run lacks it, and a newly measured one counts as a change', () => {
+  const first = make({ layoutText: layoutText([...KEYS, PARMS]) });
+  const { parmsEnd, ...without } = PARMS;
+  const again = make({ layoutText: layoutText([...KEYS, without]), existing: stored(first) });
+  assert.equal(again.keys.find((k) => k.key === PARMS.key).parmsEnd, parmsEnd);
+  const old = make({ layoutText: layoutText([...KEYS, without]) });
+  assert.equal(sameLayout(readRecord(JSON.stringify(old)), make({ layoutText: layoutText([...KEYS, PARMS]), existing: stored(old) })), false);
+});
+
+test('reference: a params struct row may hold the size or the parmsEnd, no other struct row may', () => {
+  const header = (key, size) => {
+    const map = parse(HEADER);
+    addField(map, { key, cl: BUILT.cl, offset: 0, size });
+    return emit(map);
+  };
+  const recordText = JSON.stringify(make({ layoutText: layoutText([...KEYS, PARMS, { key: 'AActor', result: 'OK', size: 680 }]) }));
+  const check = (key, size) => ref({ recordText, args: { headerText: header(key, size) } });
+  check(PARMS.key, 40);
+  check(PARMS.key, 34);
+  assert.throws(() => check(PARMS.key, 48), /AssetRegistry_GetAssetsByClass/);
+  check('AActor', 680);
+  assert.throws(() => check('AActor', 34), /AActor/);
 });
