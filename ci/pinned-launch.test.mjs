@@ -4,10 +4,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judge, report } from './pinned-launch-judge.mjs';
+import { installCode, judge, report } from './pinned-launch-judge.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n');
@@ -74,6 +76,46 @@ test('the judge fails each case with a fixed code', () => {
     ['ERROR_LINES', `${good}\n[1] [ERROR] [T:1] [x] y`, boot],
   ];
   for (const [reason, log, b] of cases) assert.equal(judge(log, b).reason, reason);
+});
+
+const installReasons = [
+  ['LOGIN_REJECTED', 'Steam rejected the saved CI login: run steam-ci-login.ps1 -Renew'],
+  ['RATE_LIMITED', 'Steam rate-limited the CI login; run the rig again later'],
+  ['NO_LICENSE', 'The CI Steam account does not own StarRupture (app 1631270)'],
+  ['WRONG_BUILD', "Steam installed the wrong thing for branch some_branch: branch '', build ''"],
+  ['WRONG_BUILD', "Steam installed the wrong thing for branch v.0.3: branch 'public', build '123'"],
+  ['NOT_INSTALLED', 'The game client did not install'],
+];
+
+test('a failed install maps to one fixed code, anything else to OTHER', () => {
+  for (const [want, text] of installReasons) {
+    assert.equal(installCode(text), want);
+    assert.equal(installCode(`\uFEFF${text}\r\n`), want, 'as PowerShell writes the file');
+    for (const bad of [`${text}\nsecond line`, `first line\n${text}`, `${text} and more`, `x ${text}`]) assert.equal(installCode(bad), 'OTHER', bad);
+  }
+  for (const bad of ['', null, undefined, 'FAILED (Service Unavailable)', 'LOGIN_REJECTED', 'some\nother\nmessage']) assert.equal(installCode(bad), 'OTHER');
+  const rig = read('ci/client-rig-launch.ps1');
+  for (const s of [installReasons[0][1], installReasons[1][1], 'The CI Steam account does not own StarRupture (app $appId)',
+    "Steam installed the wrong thing for branch ${Branch}: branch '$beta', build '$build'", 'The game client did not install']) assert.ok(rig.includes(s), s);
+});
+
+test('the command prints the code and nothing else', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pinned-'));
+  try {
+    const file = join(dir, 'rig-reason.txt');
+    const run = () => {
+      const p = spawnSync(process.execPath, [join(root, 'ci/pinned-launch-judge.mjs'), '--install-code', file], { encoding: 'utf8', windowsHide: true });
+      return [p.status, p.stdout, p.stderr];
+    };
+    assert.deepEqual(run(), [0, 'OTHER\n', ''], 'no file');
+    writeFileSync(file, 'private text\nsecond private line\n');
+    assert.deepEqual(run(), [0, 'OTHER\n', '']);
+    writeFileSync(file, `${installReasons[0][1]}\r\n`);
+    assert.deepEqual(run(), [0, 'LOGIN_REJECTED\n', '']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  const install = steps[at('Install the game client')];
+  const allowed = install.match(/-cnotin (.*)\) \{ \$code = 'OTHER' \}/)[1].match(/[A-Z_]+/g);
+  assert.deepEqual(allowed, [...new Set(installReasons.map(([c]) => c))]);
 });
 
 test('by hand only, from main, with pinned values and no inputs', () => {

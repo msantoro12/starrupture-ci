@@ -224,7 +224,7 @@ The result is the log, and it holds only pass or fail, error codes with their co
 gh workflow run sr-pinned-launch.yml --ref main
 ```
 
-The log ends with yes/no answers, line counts and `PASS` or `FAIL <reason code>` (`ci/pinned-launch-judge.mjs`). Features that are off do not fail it. Nothing is uploaded. It fails early if the live version map is no longer the pinned one.
+The log ends with yes/no answers, line counts and `PASS` or `FAIL <reason code>` (`ci/pinned-launch-judge.mjs`). Features that are off do not fail it. Nothing is uploaded. It fails early if the live version map is no longer the pinned one. A failed game install prints one code: `LOGIN_REJECTED` (no successful sign-in was seen), `RATE_LIMITED`, `NO_LICENSE`, `WRONG_BUILD`, `NOT_INSTALLED` or `OTHER`.
 
 ### The scan gate
 
