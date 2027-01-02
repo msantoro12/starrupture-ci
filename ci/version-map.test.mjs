@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FEED_MAX_BYTES, MapError, SignatureRefused, addAbsent, addAbsentField, addBuild, addField, addFunction, carriedFieldKeys, buildIdOf, checkMap, clOfBuild, emit, emptyMap, exportFeed, feedDelta, holdsCl, importPublished, parse,
-  parseFeed, parseHeld, parseKeys, parseRowList, preserveCheck, prune, readPublished, removeKey, replaceBuild, restorePublished, unionKeys, withoutHeld,
+  parseFeed, parseHeld, parseKeys, parseRowList, preserveCheck, prune, readPublished, removeKey, replaceBuild, restorePublished, unionKeys, wholeSize, withoutHeld,
 } from './version-map.mjs';
 import { signFeed } from './vmap-sign.mjs';
 
@@ -1386,4 +1386,11 @@ test('export-feed --held --published: a signed file keeps its rows of a held key
     // The client's file is not taken as the server's published base.
     assert.notEqual(run('export-feed', s.path('s.h'), ...out, '--server', '--published', s.path('k1.txt'), '--allow-test-key').code, 0);
   } finally { s.done(); }
+});
+
+test('wholeSize takes parmsEnd when it is above 0, else the size', () => {
+  assert.equal(wholeSize({ size: 40, parmsEnd: 34 }), 34);
+  assert.equal(wholeSize({ size: 32, parmsEnd: 32 }), 32);
+  assert.equal(wholeSize({ size: 680 }), 680);
+  assert.equal(wholeSize({ size: 1, parmsEnd: 0 }), 1);
 });

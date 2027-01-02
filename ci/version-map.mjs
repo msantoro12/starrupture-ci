@@ -109,6 +109,10 @@ export const isGlobalKind = (kind) => kind === KIND.FUNCTION_START || kind === K
 
 export class MapError extends Error {}
 
+// The size a class key's row takes from a layout entry. A params struct also reports parmsEnd, where its
+// last parameter ends; the size above that is padding up to the struct's alignment.
+export const wholeSize = (k) => (Number.isInteger(k.parmsEnd) && k.parmsEnd > 0 ? k.parmsEnd : k.size);
+
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const hex8 = (n) => '0x' + n.toString(16).toUpperCase().padStart(8, '0');
 const hex = (n) => '0x' + n.toString(16).toUpperCase();
